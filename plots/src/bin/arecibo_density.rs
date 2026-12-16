@@ -174,9 +174,34 @@ fn main() -> Result<()> {
         weights.push(w);
     }
     let out = File::create_excl(&args[3])?;
+    // Conditional on the thermal correction and gain. Remove systematic
+    // sideband asymmetry before estimating scatter of the two-peak mean.
+    let delta: Vec<f64> = signed.chunks_exact(2).map(|p| p[0] + p[1]).collect();
+    let mean = delta.iter().sum::<f64>() / delta.len() as f64;
+    let sigma = 0.5
+        * (delta.iter().map(|d| (d - mean).powi(2)).sum::<f64>() / (delta.len() - 1) as f64).sqrt();
+    let pair_se: Vec<_> = signed
+        .chunks_exact(2)
+        .enumerate()
+        .map(|(i, p)| ne[i] * (p[1] - p[0]) * sigma / fp[i].powi(2))
+        .collect();
+    let hybrid_se = read("combined/conditional_sem_m3")?;
+    let se: Vec<_> = grid
+        .iter()
+        .zip(&density)
+        .map(|(&t, &y)| {
+            if (lo..=hi).contains(&t) {
+                interp(&r, &pair_se, t)
+            } else {
+                y * interp(&x, &hybrid_se, t) / interp(&x, &base, t)
+            }
+        })
+        .collect();
+    ensure!(se.iter().zip(&density).all(|(&s, &y)| s > 0. && s < y));
     for (key, v) in [
         ("range_km", &grid),
         ("ne_m3", &density),
+        ("conditional_se_m3", &se),
         ("correction_weight", &weights),
         ("pairs/range_km", &r),
         ("pairs/ne_m3", &ne),

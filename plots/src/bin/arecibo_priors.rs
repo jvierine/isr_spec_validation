@@ -1,12 +1,15 @@
+#[path = "../density_bars.rs"]
+mod density_bars;
 use anyhow::Result;
 use rustplotlib::*;
 fn main() -> Result<()> {
     let h = hdf5::File::open("tables/examples/arecibo_priors.h5")?;
     let r = h.dataset("range_km")?.read_raw::<f64>()?;
     let mut fig = Figure::new(IntendedUse::ArticleWide);
-    fig.width_mm = 504.;
+    fig.width_mm = 435.;
     fig.height_mm = 214.;
     let density = hdf5::File::open("tables/examples/arecibo_density.h5")?;
+    let se = density.dataset("conditional_se_m3")?.read_raw::<f64>()?;
     let range = density.dataset("range_km")?.read_raw::<f64>()?;
     let ne = density.dataset("ne_m3")?.read_raw::<f64>()?;
     assert_eq!(range.len(), ne.len());
@@ -27,6 +30,15 @@ fn main() -> Result<()> {
                 r"$N_e\;[10^{11}\,\mathrm{m}^{-3}]$",
                 "Slant range (km)",
             ),
+        );
+        density_bars::bars(
+            &mut p,
+            &range,
+            &ne,
+            &se,
+            ylim,
+            if j == 0 { 2.9 } else { 10. },
+            false,
         );
         p.push(Layer::Line(Line::new(
             range
@@ -71,6 +83,7 @@ fn main() -> Result<()> {
         }
         if i == 0 {
             let mut native = Panel::new(Rect::new(21., 20., 60., 173.), ax.clone());
+            density_bars::bars(&mut native, &range, &ne, &se, [100., 1275.], 36., true);
             native.push(Layer::Line(Line::new(
                 range
                     .iter()
@@ -83,9 +96,9 @@ fn main() -> Result<()> {
             legend.position = LegendPosition::AboveCenter;
             native.legend = Some(legend);
             fig.panels.push(native);
-            ax.ylabel.clear();
+            continue;
         }
-        let mut p = Panel::new(Rect::new(90. + 69. * i as f64, 20., 60., 173.), ax);
+        let mut p = Panel::new(Rect::new(21. + 69. * i as f64, 20., 60., 173.), ax);
         let mut entries = vec![];
         for (group, title, color) in [
             ("baseline", "Original", "#9e5133"),

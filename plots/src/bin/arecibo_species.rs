@@ -1,3 +1,5 @@
+#[path = "../density_bars.rs"]
+mod density_bars;
 use anyhow::Result;
 use hdf5::File;
 use rustplotlib::*;
@@ -79,6 +81,7 @@ fn main() -> Result<()> {
     all.width_mm = 294.;
     all.height_mm = 164.;
     let density = File::open("tables/examples/arecibo_density.h5")?;
+    let se = density.dataset("conditional_se_m3")?.read_raw::<f64>()?;
     let ranges = density.dataset("range_km")?.read_raw::<f64>()?;
     let values = density.dataset("ne_m3")?.read_raw::<f64>()?;
     let ticks = vec![200., 400., 600., 800., 1000., 1200.];
@@ -92,6 +95,7 @@ fn main() -> Result<()> {
     ax.xticks = vec![10., 11.];
     ax.xticklabels = Some(vec![r"$10^{10}$".into(), r"$10^{11}$".into()]);
     let mut den = Panel::new(Rect::new(19., 22., 46., 124.), ax);
+    density_bars::bars(&mut den, &ranges, &values, &se, [100., 1300.], 36., true);
     den.push(Layer::Line(Line::new(
         ranges
             .iter()

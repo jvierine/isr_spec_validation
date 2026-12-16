@@ -8,7 +8,7 @@ The 26-second recording starts at 11:43:54 UTC. It contains 1,067 uncoded pulses
 
 ![Density, temperatures, velocity and light ion fractions](figures/arecibo_full.png)
 
-The density profile spans 108–1,259 km. The final estimate uses a symmetric 60 km half-window extending to 1,319 km. The remaining panels show the joint coded and uncoded ion-line ACF fit. Bars show one sampling standard error from 12 block refits. Light-ion fractions are shown from 300 km. Above about 850 km, composition and temperatures depend strongly on the assumed spectral background.
+The density profile spans 108–1,259 km. The final estimate uses a symmetric 60 km half-window extending to 1,319 km. The remaining panels show the joint coded and uncoded ion-line ACF fit. Density bars show conditional sampling uncertainty with temperature and calibration fixed. The remaining bars show one sampling standard error from 12 block refits. Light-ion fractions are shown from 300 km. Above about 850 km, composition and temperatures depend strongly on the assumed spectral background.
 
 [Topside temperature sensitivity](ARECIBO_METHODS.md#topside-temperature-sensitivity) · [Compare profiles](figures/arecibo_priors.png)
 
