@@ -4,8 +4,42 @@ fn main() -> Result<()> {
     let h = hdf5::File::open("tables/examples/arecibo_priors.h5")?;
     let r = h.dataset("range_km")?.read_raw::<f64>()?;
     let mut fig = Figure::new(IntendedUse::ArticleWide);
-    fig.width_mm = 435.;
+    fig.width_mm = 504.;
     fig.height_mm = 214.;
+    let density = hdf5::File::open("tables/examples/arecibo_density.h5")?;
+    let range = density.dataset("range_km")?.read_raw::<f64>()?;
+    let ne = density.dataset("ne_m3")?.read_raw::<f64>()?;
+    assert_eq!(range.len(), ne.len());
+    assert!(range.windows(2).all(|w| w[1] > w[0]));
+    assert!(ne.iter().all(|v| v.is_finite() && *v > 0.));
+    let mut detail = Figure::new(IntendedUse::ArticleWide);
+    detail.width_mm = 248.;
+    detail.height_mm = 150.;
+    for (j, (xlim, ylim)) in [([0.65, 1.85], [105., 160.]), ([0.5, 4.4], [150., 410.])]
+        .into_iter()
+        .enumerate()
+    {
+        let mut p = Panel::new(
+            Rect::new(21. + 122. * j as f64, 19., 99., 114.),
+            Axes::new(
+                xlim,
+                ylim,
+                r"$N_e\;[10^{11}\,\mathrm{m}^{-3}]$",
+                "Slant range (km)",
+            ),
+        );
+        p.push(Layer::Line(Line::new(
+            range
+                .iter()
+                .zip(&ne)
+                .filter(|(x, _)| **x >= ylim[0] - 3. && **x <= ylim[1] + 3.)
+                .map(|(&x, &y)| [y / 1e11, x])
+                .collect(),
+            "#135f84",
+        )));
+        detail.panels.push(p);
+    }
+    detail.save("figures/arecibo_ef.png")?;
     for (i, (key, label, lim)) in [
         ("ne_m3", r"$N_e$ (m$^{-3}$)", [9.7, 11.75]),
         ("te_k", r"$T_e$ (K)", [0., 3600.]),
@@ -35,7 +69,23 @@ fn main() -> Result<()> {
         if i == 1 || i == 2 {
             ax.xticks = vec![1000., 2000., 3000.];
         }
-        let mut p = Panel::new(Rect::new(21. + 69. * i as f64, 20., 60., 173.), ax);
+        if i == 0 {
+            let mut native = Panel::new(Rect::new(21., 20., 60., 173.), ax.clone());
+            native.push(Layer::Line(Line::new(
+                range
+                    .iter()
+                    .zip(&ne)
+                    .map(|(&x, &y)| [y.log10(), x])
+                    .collect(),
+                "#135f84",
+            )));
+            let mut legend = Legend::new(vec![LegendEntry::line("Measured density", "#135f84")]);
+            legend.position = LegendPosition::AboveCenter;
+            native.legend = Some(legend);
+            fig.panels.push(native);
+            ax.ylabel.clear();
+        }
+        let mut p = Panel::new(Rect::new(90. + 69. * i as f64, 20., 60., 173.), ax);
         let mut entries = vec![];
         for (group, title, color) in [
             ("baseline", "Original", "#9e5133"),

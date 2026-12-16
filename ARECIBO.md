@@ -14,6 +14,10 @@ The density profile spans 108–1,259 km. The final estimate uses a symmetric 60
 
 ## Electron density and ACF fit
 
+![E- and F-region electron density on the original range grid](figures/arecibo_ef.png)
+
+The density measurement retains 288 samples below 410 km. Sample spacing is about 0.75 km in the paired plasma-line interval and 3 km elsewhere. The effective resolution also depends on the pulse response and averaging.
+
 ![Electron density and complex ion-line ACF at 240 km](figures/arecibo.png)
 
 Electron density peaks at **4.17 × 10¹¹ m⁻³ near 233 km**. The profile uses the thermally corrected plasma frequency from 136 to 322 km and calibrated 60 µs hybrid power elsewhere. The right panels show the measured and fitted ion-line autocorrelation at 240 km.
