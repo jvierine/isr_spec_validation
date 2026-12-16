@@ -40,7 +40,7 @@ def gordeyev(omega, k, temperature, mass):
 
 def spectrum(radar_hz, ne, ti, te, ions, frequency_hz):
     """S_ion, S_electron, S_total in Hz^-1 per electron; no area normalization."""
-    assert np.isclose(sum(fraction for _, _, fraction in ions), 1.0)
+    assert np.allclose(sum(fraction for _, _, fraction in ions), 1.0)
     k = 4.0 * np.pi * radar_hz / c
     omega = 2.0 * np.pi * np.asarray(frequency_hz)
     ge = gordeyev(omega, k, te, me)

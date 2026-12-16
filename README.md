@@ -2,6 +2,8 @@
 
 Compare open-source incoherent scatter radar (ISR) spectrum calculators against shared test cases and reference spectra in HDF5.
 
+[Measured Arecibo example](ARECIBO.md) · Plasma-line calibration, full-profile ion-line inversion and hybrid topside density.
+
 [![Twelve-code comparison of the F-region spectrum at 440.2 MHz, with residuals](figures/f_region_440.2MHz.png)](figures/f_region_440.2MHz.svg)
 
 **F-region comparison at 440.2 MHz.** O⁺ plasma with ne = 10¹¹ m⁻³, Te = 2000 K and Ti = 1000 K, without magnetic field, collisions or drift. The upper panel overlays all twelve evaluated implementations. The lower panel shows their absolute differences from Kinetic, divided by its peak. Nearly coincident spectra are distinguished by the residuals. [Case details](COMPARISON_RESULTS.md#f-region-4402-mhz).
