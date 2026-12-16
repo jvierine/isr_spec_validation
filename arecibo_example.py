@@ -29,6 +29,7 @@ def measurements(directory, limit):
     hybrid = [[], []]
     times = []
     aperture = []
+    products = []
     for i in range((last - first + 1) // IPP):
         z = reader.read_vector_1d(first + i * IPP, IPP, 'ch')[TX:]
         tx = z[:N]
@@ -39,6 +40,9 @@ def measurements(directory, limit):
         if count[coded] >= limit:
             continue
         tx = tx.conj() / np.sqrt(np.mean(abs(tx)**2))
+        gates = np.lib.stride_tricks.sliding_window_view(z, N)[25000:135000:5000]
+        spectra = fft.fftshift(fft.fft(gates * tx), axes=1)
+        plasma[coded] += abs(spectra)**2 / N
         count[coded] += 1
         if coded:
             # Sample the main lobe at 30 m delay spacing. Average over codes.
@@ -51,6 +55,9 @@ def measurements(directory, limit):
         # Coherent 5 us subintegrations retain the phase of the decoded voltage.
         v = (windows * tx).reshape(len(R), -1, 125).sum(axis=2) / np.sqrt(125.)
         if coded:
+            a = v[R < 480]
+            products.append(np.stack([(a[:, j:] * a[:, :-j].conj()).mean(1)
+                                      for j in range(2, 49, 2)], axis=1))
             ion += abs(fft.fftshift(fft.fft(v, 128, axis=1), axes=1))**2 / v.shape[1]
         sums = np.cumsum(np.pad(v, ((0, 0), (1, 0))), axis=1)
         coherent = (sums[:, 12:] - sums[:, :-12]) / np.sqrt(12.)
@@ -66,7 +73,7 @@ def measurements(directory, limit):
     # Mean Doppler power response of the measured, range-integrated main lobe.
     aperture = np.asarray(aperture)
     kernel = np.mean(abs(fft.fft(aperture, 3200, axis=2))**2, axis=(0, 1))
-    return kernel, ion / count[1], [np.array(x) for x in hybrid], plasma / np.array(count)[:, None, None], times, count
+    return kernel, ion / count[1], [np.array(x) for x in hybrid], plasma / np.array(count)[:, None, None], times, count, products
 
 
 def main():
@@ -75,7 +82,7 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--limit', type=int, default=3000)
     args = parser.parse_args()
-    kernel, ion, hybrid, plasma, times, count = measurements(args.directory, args.limit)
+    kernel, ion, hybrid, plasma, times, count, products = measurements(args.directory, args.limit)
     with h5py.File(args.output, 'x') as h:
         h.attrs['doi'] = '10.5281/zenodo.16780141'
         h['response_power'] = kernel
@@ -85,7 +92,9 @@ def main():
         h['plasma_frequency_hz'] = PF
         h['plasma_power'] = plasma
         h['plasma_range_km'] = np.arange(25000, 135000, 5000) * constants.c / (2 * FS * 1000)
-        h['ion_power'] = ion
+        h["ion_power"] = ion
+        h["acf_per_pulse"] = np.asarray(products)
+        h["lag_us"] = np.arange(10, 241, 10)
         h["hybrid_per_pulse"] = hybrid[1]
         h["lp_hybrid_per_pulse"] = hybrid[0]
         h['coded_unix_s'] = times

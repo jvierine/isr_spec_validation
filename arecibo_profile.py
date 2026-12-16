@@ -1,4 +1,4 @@
-"""Joint range fit of the measured coded-pulse ion spectra."""
+"""Joint range fit of the measured coded-pulse complex lag products."""
 import sys
 
 import h5py
@@ -10,22 +10,22 @@ from scipy.special import expit
 from calculate import spectrum
 
 
-def fit(r, freq, power, pulses, kernel):
+def fit(r, lag, data, whitening, kernel, pairs=None):
     # Each knot controls both adjacent intervals. Density varies on finer scales.
     grids = [np.r_[r[:65:2], r[69:-1:5], r[-1]], *[np.linspace(r[0], r[-1], 13)] * 3]
     bases = [np.stack([np.interp(r, grid, row) for row in np.eye(len(grid))], 1)
              for grid in grids]
     offsets = np.cumsum([0] + list(map(len, grids)))
-    use = abs(freq) < 14e3
-    side = (abs(freq) > 18e3) & (abs(freq) < 34e3)
-    background = power[:, side].mean(1, keepdims=True)
-    data = power[:, use] - background
-    sigma = np.maximum(power[:, use], background) / np.sqrt(pulses)
-    # Convolve with the measured main-lobe response on the 62.5 Hz grid.
+    # Match the finite aperture and the number of pairs in each lag average.
     fine = np.arange(-40000, 40001, 250.)
-    bins = np.rint((fine[:, None] - freq[use]) / 62.5).astype(int)
-    response = kernel[bins]
-    response /= response.sum(0)
+    j = lag // 5
+    response = np.fft.ifft(kernel)[j] / kernel.mean() * 88 / (88 - j)
+    transform = np.exp(2j * np.pi * fine[:, None] * lag * 1e-6) * response * (250 / 200000)
+    design = np.hstack((transform.real, transform.imag))
+
+    def whiten(delta):
+        return np.einsum('rij,rj->ri', whitening, delta)
+
     molecular = expit((190 - r[:, None]) / 15)
 
     def model(params):
@@ -34,7 +34,7 @@ def fit(r, freq, power, pulses, kernel):
         # Evaluate the two ion susceptibilities together at each range.
         ions = [('O+', 16., 1 - molecular), ('NO+', 30., molecular)]
         total = spectrum(430e6, density * 1e11, ti, ti * ratio, ions, shifted)[2]
-        return density * (300 / r[:, None])**2 * (total @ response) * 1e9
+        return density * (300 / r[:, None])**2 * (total @ design) * 1e9
 
     def profiles(x):
         logn, ti, ratio, vi = [b @ v for b, v in zip(bases, np.split(x, offsets[1:-1]))]
@@ -47,8 +47,17 @@ def fit(r, freq, power, pulses, kernel):
         penalty[row:row+n-2, offsets[i]:offsets[i+1]] = np.diff(np.eye(n), 2, axis=0) / scale
         row += n-2
 
+    def constraints(x):
+        if pairs is None:
+            return np.empty(0)
+        pr, pf = pairs
+        n, ti, ratio, _ = profiles(x)
+        plasma = np.interp(pr, r, n) * 1e11 * c.e**2 / (c.epsilon_0 * c.m_e)
+        thermal = 3 * (4*np.pi*430e6/c.c)**2 * c.k * np.interp(pr, r, ti*ratio) / c.m_e
+        return ((plasma + thermal) / (2*np.pi*pf)**2 - 1) / .03
+
     def residual(x):
-        return np.r_[((model(profiles(x)) - data) / sigma).ravel(), penalty @ x]
+        return np.r_[whiten(model(profiles(x)) - data).ravel(), penalty @ x, constraints(x)]
 
     def jacobian(x):
         pred = model(profiles(x))
@@ -56,9 +65,14 @@ def fit(r, freq, power, pulses, kernel):
         for i, basis in enumerate(bases):
             perturbed = x.copy()
             perturbed[offsets[i]:offsets[i+1]] += 1e-5
-            grad = (model(profiles(perturbed)) - pred) / (1e-5 * sigma)
+            grad = whiten(model(profiles(perturbed)) - pred) / 1e-5
             blocks.append((grad[:, :, None] * basis[:, None, :]).reshape(data.size, -1))
-        return np.vstack([np.hstack(blocks), penalty])
+        extra = []
+        if pairs is not None:
+            base = constraints(x)
+            extra.append(np.stack([(constraints(x + dx) - base) / 1e-5
+                                   for dx in np.eye(len(x)) * 1e-5], axis=1))
+        return np.vstack([np.hstack(blocks), penalty, *extra])
 
     def expand(values):
         return np.repeat(values, list(map(len, grids)))
@@ -69,7 +83,7 @@ def fit(r, freq, power, pulses, kernel):
     if not result.success:
         raise RuntimeError(result.message)
     params = profiles(result.x)
-    return params, data, model(params), freq[use], background[:, 0]
+    return params, model(params)
 
 
 def plasma_pairs(h):
@@ -79,18 +93,23 @@ def plasma_pairs(h):
     bins = np.flatnonzero((f > 2e6) & (f < 9e6))
     strength = np.minimum(excess[:, bins], excess[:, -bins])
     peaks = bins[strength.argmax(1)]
-    return h['plasma_range_km'][:], f[peaks], strength.max(1)
+    return h['plasma_range_km'][:], f[peaks], strength.max(1), excess
 
 
 def run(source, output):
     with h5py.File(source) as h:
         ranges = h['range_km'][:]
         r = ranges[ranges < 480]
-        frequencies = h['frequency_hz'][:]
+        lag = h['lag_us'][:]
         kernel = h['response_power'][:]
-        raw = h['ion_power'][:len(r)]
+        samples = h['acf_per_pulse'][:]
+        pairs = np.concatenate((samples.real, samples.imag), axis=2).astype(float)
+        raw = pairs.mean(0)
+        centered = (pairs - raw).transpose(1, 2, 0)
+        cov = centered @ centered.transpose(0, 2, 1) / (len(pairs) * (len(pairs)-1))
+        whitening = np.linalg.inv(np.linalg.cholesky(cov))
         counts = h['uncoded_coded_counts'][:]
-        pr, pf, strength = plasma_pairs(h)
+        pr, pf, strength, excess = plasma_pairs(h)
         hybrid = h['hybrid_per_pulse'][:]
         long = h['lp_hybrid_per_pulse'][:]
     valid = (pr >= 170) & (pr < 310) & (strength > .05)
@@ -99,7 +118,8 @@ def run(source, output):
     pr, pf = pr[valid], pf[valid]
     gain = 1.
     for iteration in range(5):
-        (density, ti, ratio, velocity), data, model, fit_freq, bg = fit(r, frequencies, raw / gain, counts[1], kernel)
+        (density, ti, ratio, velocity), model = fit(
+            r, lag, raw / gain, whitening * gain, kernel)
         te = ti * ratio
         # Bohm-Gross approximation at the monostatic scattering wave number.
         k = 4 * np.pi * 430e6 / c.c
@@ -115,6 +135,15 @@ def run(source, output):
         gain *= change
     else:
         raise ValueError('Density calibration did not converge')
+    gain_only = ne.copy()
+    initial_ratios = factors.copy()
+    (density, ti, ratio, velocity), model = fit(
+        r, lag, raw / gain, whitening * gain, kernel, (pr, pf))
+    ne = density * 1e11
+    te = ti * ratio
+    omega2 = (2 * np.pi * pf)**2 - 3 * k**2 * c.k * np.interp(pr, r, te) / c.m_e
+    anchors = c.epsilon_0 * c.m_e / c.e**2 * omega2
+    factors = np.interp(pr, r, ne) / anchors
     print('plasma anchors', np.c_[pr, pf/1e6, anchors/1e11, factors])
     print('gain', gain, 'counts', counts)
     with h5py.File(output, 'x') as out:
@@ -129,18 +158,23 @@ def run(source, output):
         out['fit/te_k'] = te
         out['fit/ti_k'] = ti
         out['fit/velocity_positive_frequency_m_s'] = velocity
-        out['fit/frequency_hz'] = fit_freq
-        out['fit/observed_power'] = data * gain
-        out['fit/model_power'] = model * gain
-        out['fit/background_power'] = bg * gain
-        out['calibration/range_km'] = pr
+        out['fit/lag_us'] = lag
+        out['fit/observed_acf'] = raw
+        out['fit/model_acf'] = model * gain
+        out['fit/covariance_mean'] = cov
+        out['fit'].attrs['columns'] = 'Real lags followed by imaginary lags, later sample times conjugate earlier'
+        out["calibration/excess"] = excess[valid]
+        out["calibration/range_km"] = pr
         out['calibration/frequency_hz'] = pf
         out['calibration/ne_m3'] = anchors
         out['calibration/fit_over_anchor'] = factors
         out['calibration/gain'] = gain
+        out['calibration/gain_only_ne_m3'] = gain_only
+        out['calibration/gain_only_ratios'] = initial_ratios
+        out['calibration/fractional_weight_scale_f2'] = .03
         with h5py.File(source) as measurements:
             for key in ['plasma_range_km', 'plasma_frequency_hz', 'plasma_power',
-                        'response_frequency_hz', 'response_power', 'coded_unix_s']:
+                        'frequency_hz', 'ion_power', 'range_km', 'response_frequency_hz', 'response_power', 'coded_unix_s']:
                 measurements.copy(key, out)
         for name, values in [('coded', hybrid), ('uncoded', long)]:
             # Average adjacent gates before estimating the pulse sampling error.
