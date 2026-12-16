@@ -96,13 +96,48 @@ def plasma_pairs(h):
     return h['plasma_range_km'][:], f[peaks], strength.max(1), excess
 
 
+def merge(out, samples):
+    """Edge-normalized coherent product, conditional on the long-ACF fit."""
+    fit = out['fit']
+    r = fit['range_km'][:]
+    lag = fit['lag_us'][:]
+    n = np.count_nonzero(lag <= 60)
+    # Count ordered block pairs in 60 us sums separated by 10 us.
+    # Fold conjugate pairs for real power and reject 0, 5 and 65 us.
+    d = np.abs(np.subtract.outer(np.arange(12)+2, np.arange(12)))
+    weights = np.bincount(d.ravel())[2:13].astype(float)
+    np.testing.assert_array_equal(lag[:n], np.arange(10,61,5))
+    weights /= weights.sum()
+    measured = samples[:, :, :n].real @ weights
+    expected = fit['model_acf'][:, :n] @ weights
+    # Local fixed-shape linearization at the fitted Debye length.
+    response = expected / fit['ne_m3'][:]
+    if np.any(response <= 0):
+        raise ValueError("Nonpositive modeled power per electron")
+    native = measured / response
+    smooth = gaussian_filter1d(native, 1., axis=1, mode='reflect')
+    group = out.create_group('merged')
+    for key in ['range_km', 'ti_k', 'te_k', 'velocity_positive_frequency_m_s']:
+        group[key] = fit[key]
+    group['lag_us'] = lag[:n]
+    group['weights'] = weights
+    group['power'] = measured.mean(0)
+    group['response_per_density'] = response
+    group['ne_native_m3'] = native.mean(0)
+    group['ne_m3'] = smooth.mean(0)
+    group.attrs['range_sigma_km'] = r[1]-r[0]
+    for name, values in [('native', native), ('smooth', smooth),
+                         ('lag10', samples[:,:,0].real / (fit['model_acf'][:,0]/fit['ne_m3'][:]))]:
+        group[name+'_conditional_sem_m3'] = values.std(0,ddof=1)/np.sqrt(len(values))
+
+
 def run(source, output):
     with h5py.File(source) as h:
         ranges = h['range_km'][:]
         r = ranges[ranges < 480]
-        lag = h['lag_us'][:]
+        lag = h["lag_us"][1:]  # Exclude anomalous adjacent-block correlation at 5 us.
         kernel = h['response_power'][:]
-        samples = h['acf_per_pulse'][:]
+        samples = h["acf_per_pulse"][:, :, 1:]
         pairs = np.concatenate((samples.real, samples.imag), axis=2).astype(float)
         raw = pairs.mean(0)
         centered = (pairs - raw).transpose(1, 2, 0)
@@ -158,10 +193,13 @@ def run(source, output):
         out['fit/te_k'] = te
         out['fit/ti_k'] = ti
         out['fit/velocity_positive_frequency_m_s'] = velocity
-        out['fit/lag_us'] = lag
+        out["fit/lag_us"] = lag
+        with h5py.File(source) as src:
+            out["excluded/acf_5us"] = src["acf_per_pulse"][:, :, 0].mean(0)
         out['fit/observed_acf'] = raw
         out['fit/model_acf'] = model * gain
         out['fit/covariance_mean'] = cov
+        merge(out, samples)
         out['fit'].attrs['columns'] = 'Real lags followed by imaginary lags, later sample times conjugate earlier'
         out["calibration/excess"] = excess[valid]
         out["calibration/range_km"] = pr

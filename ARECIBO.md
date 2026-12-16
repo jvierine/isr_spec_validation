@@ -2,7 +2,13 @@
 
 [Download the processed example](tables/examples/arecibo.h5) · [Original voltage recording on Zenodo](https://doi.org/10.5281/zenodo.16780141)
 
-On 11 May 2016 at 11:43:54 UTC, the Arecibo recording captured both coded and uncoded long pulses. The full archive contains 1,533 coded and 1,067 uncoded pulses over 26 seconds. All distances below are **slant ranges**.
+On 11 May 2016 at 11:43:54 UTC, the Arecibo recording captured both coded and uncoded long pulses. The full archive contains 1,533 coded and 1,067 uncoded pulses over 26 seconds. The first 10.67 seconds are uncoded and the remaining 15.33 seconds are coded. All distances below are **slant ranges**.
+
+## High-resolution plasma-line profile
+
+![Coded plasma lines with calibration pairs circled](figures/arecibo_plasma.png)
+
+Cyan circles mark the five pairs. Both sidebands use the same excess power scale, saturated above 10% for display. The [dense HDF5 profile](tables/examples/arecibo_plasma.h5) retains unclipped spectra at 301 delays from 135 to 360 km, sampled every 0.75 km with 2.27 kHz frequency bins. Sampling is finer than the independent range resolution. The two panels exclude offsets below 2 MHz in magnitude.
 
 ## Selected plasma lines
 
@@ -14,11 +20,11 @@ For each coded spectrum we search 2–9 MHz for the strongest matched pair at op
 
 | Range (km) | Offset magnitude (MHz) | Plasma-line density (10¹¹ m⁻³) | Ion fit relative to plasma line |
 |---:|---:|---:|---:|
-|180|4.248|2.17|+0.6%|
-|210|5.359|3.48|−2.2%|
-|240|5.834|4.13|−1.6%|
-|270|5.298|3.38|+0.3%|
-|300|4.648|2.57|+1.5%|
+|180|4.248|2.17|−0.4%|
+|210|5.359|3.48|−2.9%|
+|240|5.834|4.13|+0.2%|
+|270|5.298|3.38|+0.8%|
+|300|4.648|2.57|+2.2%|
 
 We use the Bohm–Gross approximation with the electron temperature from the ion fit and radar frequency $f_0$.
 
@@ -28,13 +34,31 @@ N_e = \frac{\epsilon_0 m_e}{e^2}
 \left(\frac{4\pi f_0}{c}\right)^2\right].
 $$
 
-We adjust one power gain by the median ratio of fitted to plasma-line density and repeat the inversion until the median differs from unity by less than 0.5%. This gain alone leaves discrepancies from −10.6% to +6.4%. Keeping that gain fixed, we jointly fit the complex ion autocorrelation functions (ACFs) and the five measured squared line frequencies. Each fractional squared-frequency residual is divided by 0.03 before least squares. This 3% scale is an assumed weight. The table reports the resulting joint fit. These points participate in calibration and cannot independently validate the fit. The dispersion approximation omits magnetic corrections.
+We adjust one power gain by the median ratio of fitted to plasma-line density and repeat the inversion until the median differs from unity by less than 0.5%. This gain alone leaves discrepancies from −9.8% to +7.8%. Keeping that gain fixed, we jointly fit the complex ion autocorrelation functions (ACFs) and the five measured squared line frequencies. Each fractional squared-frequency residual is divided by 0.03 before least squares. This 3% scale is an assumed weight. The table reports the resulting joint fit. These points participate in calibration and cannot independently validate the fit. The dispersion approximation omits magnetic corrections.
+
+## Hybrid density with conventional ion-line temperatures and velocity
+
+![Short-lag density, ion and electron temperatures and line-of-sight velocity](figures/arecibo_merged.png)
+
+The merged product uses the same 1,533 coded pulses throughout. The conventional complex ACF fit supplies $T_i$, $T_e$ and $v_i$ unchanged. Their accuracy still depends on the assumed ion composition, regularization and pulse model. We only report these parameters within the fitted interval.
+
+For density we combine the real lag products from 10 to 60 µs. The weights count block pairs in two 60 µs coherent sums separated by 10 µs. We fold negative lags into positive lags and omit 0, 5 and 65 µs. Each lag is averaged over every available pair before weighting, which corrects for finite pulse length. The resulting estimator differs at the pulse edges from averaging sliding-window products directly.
+
+$$
+N_{e,\mathrm{hyb}} = N_{e,\mathrm{fit}}
+\frac{\sum_j w_j\,\mathrm{Re}\,R_j}
+{\sum_j w_j\,\mathrm{Re}\,R_{j,\mathrm{fit}}}.
+$$
+
+This local power conversion holds the fitted spectral shape fixed, including Debye length. The blue profile uses additional Gaussian smoothing with 3 km standard deviation (7.1 km FWHM). The merged HDF5 group retains both versions. The five plasma-line points constrain the original fit. The smoothed estimate differs from them by −6.4% to +5.5%.
+
+Between 180 and 420 km, the median ratio of pulse standard errors relative to using the 10 µs lag alone is 0.50 before smoothing and 0.27 afterwards. These comparisons hold the fit and gain fixed. They do not establish improved accuracy over the regularized full ACF fit.
 
 ## Ion-line lag products and topside density
 
 ![Density profile and measured and modeled complex ACF at 240 km](figures/arecibo.png)
 
-**Left.** The joint fit is blue and plasma-line densities are red. The green coded and orange uncoded curves show hybrid density proxies. The coded curve stops at 841 km because subsequent gates have poor sensitivity. The uncoded estimate reaches 1,291 km, where it is about 9.5 × 10⁹ m⁻³. The recording provides delay without a verified elevation angle.
+**Left.** The joint fit is blue and plasma-line densities are red. The green coded and orange uncoded curves show hybrid density proxies. The coded curve stops at 841 km because subsequent gates have poor sensitivity. The uncoded estimate reaches 1,291 km, where it is about 9.8 × 10⁹ m⁻³. The recording provides delay without a verified elevation angle.
 
 **Right.** At 240 km both ACF components share the measured real 10 µs normalization. Bars show one pulse-based standard error with normalization held fixed. The fit uses unnormalized data. The imaginary component is noisy and provides limited evidence for drift.
 
@@ -44,14 +68,14 @@ The coded inversion fits 108–480 km jointly on a 3 km sampling grid. Log densi
 We multiply each coded echo by the conjugate transmit replica and sum in 5 µs blocks. For each pulse and range we form
 
 $$
-R_j = \frac{1}{88-j}\sum_{m=0}^{87-j} v_{m+j} v_m^*,\qquad j=2,4,\ldots,48.
+R_j = \frac{1}{88-j}\sum_{m=0}^{87-j} v_{m+j} v_m^*,\qquad j=2,3,\ldots,87.
 $$
 
-The inversion uses 24 complex lags from 10 to 240 µs, excluding zero lag. We whiten the stacked real and imaginary residuals with the 48 × 48 sample covariance of the mean at each range, assuming independent pulses. We neglect covariance across ranges. Positive velocity gives increasing phase with lag. We transform the theoretical spectrum to lag space and multiply by the measured transmit main-lobe ACF averaged over ±0.60 km, correcting for the number of contributing pairs. Distant range sidelobes are unmodeled. The assumed NO⁺ fraction falls from near unity to near zero around 190 km with a 15 km logistic scale. O⁺ supplies the balance. Temperatures and velocity are provisional, particularly at the low end of the profile.
+The inversion uses 86 complex lags from 10 to 435 µs in 5 µs steps. Zero lag contains receiver power. The anomalously strong 5 µs correlation is retained separately and excluded from the fit. The last lag has only one pair per pulse. We whiten the stacked real and imaginary residuals with the 172 × 172 sample covariance of the mean at each range, assuming independent pulses. We neglect covariance across ranges. Positive velocity gives increasing phase with lag. We transform the theoretical spectrum to lag space and multiply by the measured transmit main-lobe ACF averaged over ±0.60 km, correcting for the number of contributing pairs. Distant range sidelobes are unmodeled. The assumed NO⁺ fraction falls from near unity to near zero around 190 km with a 15 km logistic scale. O⁺ supplies the balance. Temperatures and velocity are provisional, particularly at the low end of the profile.
 
 For both pulse types we sum twelve consecutive 5 µs complex blocks, advancing by one block. We form the real lag product at 10 µs **after** coherent integration and subtract the ten shared blocks’ diagonal power contribution. We average ten adjacent gates, apply range squared and scale each result separately to the calibrated fit over 300–420 km. No deconvolution is applied.
 
-At 841 km the coded and uncoded proxies are respectively **(2.00 ± 0.60)** and **(1.89 ± 0.03) × 10¹⁰ m⁻³**. Errors are pulse standard errors assuming independent pulses. They exclude calibration, correlations between pulses and uncertainty in the spectral shape. The uncoded 440 µs pulse spans about 66 km in range. Its smoother estimate averages a broader volume. Both proxies depend on the local spectrum and range ambiguity. The file retains signed estimates through 1,291 km, where the coded estimate becomes unreliable.
+At 841 km the coded and uncoded proxies are respectively **(2.07 ± 0.62)** and **(1.95 ± 0.03) × 10¹⁰ m⁻³**. Errors are pulse standard errors assuming independent pulses. They exclude calibration, correlations between pulses and uncertainty in the spectral shape. The uncoded 440 µs pulse spans about 66 km in range. Its smoother estimate averages a broader volume. Both proxies depend on the local spectrum and range ambiguity. The file retains signed estimates through 1,291 km, where the coded estimate becomes unreliable.
 
 ## Reproduce the example
 
@@ -62,7 +86,8 @@ conda run -n base python -m pip install digital_rf h5py numpy scipy
 tar -xzf arecibo_snippet.tar.gz
 conda run -n base python arecibo_example.py arecibo_snippet measurements.h5
 conda run -n base python arecibo_profile.py measurements.h5 profile.h5
-conda run -n base python verify_arecibo.py profile.h5
+conda run -n base python arecibo_plasma.py arecibo_snippet plasma.h5
+conda run -n base python verify_arecibo.py profile.h5 plasma.h5
 ```
 
 The included HDF5 file contains the signed frequency axes, both plasma spectra, measured response, calibration points, fitted profiles, measured ion spectra, observed and modeled complex lag products, covariance matrices and hybrid estimates. The first plasma power index selects uncoded (0) or coded (1). To check the distributed file and render the figure with the repository plotting dependencies, run

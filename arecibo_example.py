@@ -14,7 +14,7 @@ TX = 14765
 N = 11000  # 440 us of the measured 444 us pulse
 GATES = np.arange(18000, 220001, 500)
 R = GATES * constants.c / (2 * FS * 1000)
-F = fft.fftshift(fft.fftfreq(128, 5e-6))
+F = fft.fftshift(fft.fftfreq(256, 5e-6))
 PF = fft.fftshift(fft.fftfreq(N, 1 / FS))
 
 
@@ -57,8 +57,8 @@ def measurements(directory, limit):
         if coded:
             a = v[R < 480]
             products.append(np.stack([(a[:, j:] * a[:, :-j].conj()).mean(1)
-                                      for j in range(2, 49, 2)], axis=1))
-            ion += abs(fft.fftshift(fft.fft(v, 128, axis=1), axes=1))**2 / v.shape[1]
+                                      for j in range(1, 88)], axis=1))
+            ion += abs(fft.fftshift(fft.fft(v, 256, axis=1), axes=1))**2 / v.shape[1]
         sums = np.cumsum(np.pad(v, ((0, 0), (1, 0))), axis=1)
         coherent = (sums[:, 12:] - sums[:, :-12]) / np.sqrt(12.)
         # Ten of twelve blocks overlap. Remove their exact diagonal contribution.
@@ -94,7 +94,7 @@ def main():
         h['plasma_range_km'] = np.arange(25000, 135000, 5000) * constants.c / (2 * FS * 1000)
         h["ion_power"] = ion
         h["acf_per_pulse"] = np.asarray(products)
-        h["lag_us"] = np.arange(10, 241, 10)
+        h["lag_us"] = np.arange(5, 440, 5)
         h["hybrid_per_pulse"] = hybrid[1]
         h["lp_hybrid_per_pulse"] = hybrid[0]
         h['coded_unix_s'] = times

@@ -10,16 +10,21 @@ with h5py.File(sys.argv[1] if len(sys.argv) > 1 else 'tables/examples/arecibo.h5
     ne = h['fit/ne_m3'][:]
     assert np.all(np.diff(r) > 0) and 210 < r[ne.argmax()] < 250
     obs = h['fit/observed_acf'][:]
-    np.testing.assert_array_equal(h['fit/lag_us'][:], np.arange(10, 241, 10))
-    assert obs.shape == (len(r), 48)
-    np.linalg.cholesky(h['fit/covariance_mean'][:])
-    # For lags up to 40 blocks the 128-point zero-padded FFT has no wrap.
+    np.testing.assert_array_equal(h['fit/lag_us'][:], np.arange(10, 440, 5))
+    assert obs.shape == (len(r), 172)
+    chol = np.linalg.cholesky(h['fit/covariance_mean'][:])
+    # 256-point zero padding prevents circular wrap for all 86 fitted lags.
     fft_acf = np.fft.ifft(np.fft.ifftshift(h['ion_power'][:len(r)], axes=1), axis=1)
-    j = np.arange(2, 41, 2)
-    np.testing.assert_allclose(obs[:, :20] + 1j*obs[:, 24:44],
+    j = np.arange(2, 88)
+    np.testing.assert_allclose(obs[:, :86] + 1j*obs[:, 86:],
                                fft_acf[:, j]*88/(88-j), atol=1e-4*abs(obs).max())
     assert obs.min() < 0
-    assert np.linalg.norm(obs - h['fit/model_acf'][:]) < .55 * np.linalg.norm(obs)
+    residual = obs - h['fit/model_acf'][:]
+    # Preserve the short-lag check on the original 24 complex lags.
+    old = np.r_[0:47:2, 86:133:2]
+    assert np.linalg.norm(residual[:, old]) < .55 * np.linalg.norm(obs[:, old])
+    whitened = np.linalg.solve(chol, residual[:, :, None])
+    assert np.mean(whitened**2) < 2
     x = h['calibration/range_km'][:]
     f = h['calibration/frequency_hz'][:]
     np.testing.assert_allclose(f / 1e6, [4.248, 5.359, 5.834, 5.298, 4.648], atol=.005)
@@ -36,3 +41,28 @@ with h5py.File(sys.argv[1] if len(sys.argv) > 1 else 'tables/examples/arecibo.h5
         assert np.isfinite(y).all() and np.all(err > 0)
         assert 1e10 < y[24] < 4e10 and y[24] > 3 * err[24]
 print('Arecibo regression checks passed')
+
+with h5py.File(sys.argv[2] if len(sys.argv)>2 else 'tables/examples/arecibo_plasma.h5') as dense, \
+     h5py.File(sys.argv[1] if len(sys.argv)>1 else 'tables/examples/arecibo.h5') as h:
+    ranges = dense['slant_range_km'][:]
+    offsets = dense['offset_magnitude_hz'][:]
+    bins = np.searchsorted(h['plasma_frequency_hz'][:], offsets)
+    assert len(ranges) == 301 and dense.attrs['coded_pulses'] == 1533
+    for i, r0 in enumerate(h['calibration/range_km'][:]):
+        row = np.argmin(abs(ranges-r0))
+        np.testing.assert_allclose(ranges[row], r0)
+        trace = h['calibration/excess'][i]
+        np.testing.assert_allclose(dense['fractional_excess'][:,row],
+                                   np.stack([trace[-bins],trace[bins]]), atol=1e-6)
+print('Both dense sidebands match all five calibration rows')
+
+with h5py.File(sys.argv[1] if len(sys.argv)>1 else 'tables/examples/arecibo.h5') as h:
+    merged = h['merged']
+    for key in ('te_k', 'ti_k', 'velocity_positive_frequency_m_s'):
+        np.testing.assert_array_equal(merged[key][:], h['fit/'+key][:])
+    w = merged['weights'][:]
+    np.testing.assert_allclose(w.sum(), 1)
+    np.testing.assert_allclose(merged['power'][:], h['fit/observed_acf'][:, :11] @ w)
+    np.testing.assert_allclose(merged['ne_native_m3'][:], merged['power'][:] / merged['response_per_density'][:])
+    assert np.isfinite(merged['ne_m3'][:]).all()
+print('Merged density and ACF parameter checks passed')
