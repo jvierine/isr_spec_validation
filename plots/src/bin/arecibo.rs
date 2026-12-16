@@ -52,33 +52,18 @@ fn main() -> Result<()> {
         ),
     );
     let mut keys = Vec::new();
-    let ranges = read("combined/range_km")?;
-    let values = read("combined/ne_m3")?;
-    let errors = read("combined/conditional_sem_m3")?;
-    for sign in [-1., 1., 0.] {
-        let color = if sign == 0. { "#245774" } else { "#9fbdcb" };
-        let points = ranges
-            .iter()
-            .zip(&values)
-            .zip(&errors)
-            .map(|((&r, &n), &e)| [(n + sign * e).log10(), r])
-            .collect();
-        density.push(Layer::Line(Line::new(points, color)));
-    }
-    keys.push(LegendEntry::line("Combined", "#245774"));
-    keys.push(LegendEntry::line("± SE", "#9fbdcb"));
-    for (r, n) in read("calibration/range_km")?
+    let aided = File::open("tables/examples/arecibo_density.h5")?;
+    let x = aided.dataset("range_km")?.read_raw::<f64>()?;
+    let density_values = aided.dataset("ne_m3")?.read_raw::<f64>()?;
+    let points = x
         .iter()
-        .zip(read("calibration/ne_m3")?)
-    {
-        density.push(Layer::Line(Line::new(
-            vec![[n.log10() - 0.035, *r], [n.log10() + 0.035, *r]],
-            "#95253c",
-        )));
-    }
-    keys.push(LegendEntry::line("Plasma", "#95253c"));
+        .zip(&density_values)
+        .map(|(&r, &v)| [v.log10(), r])
+        .collect();
+    density.push(Layer::Line(Line::new(points, "#245774")));
+    keys.push(LegendEntry::line(r"$N_e$", "#245774"));
     let mut legend = Legend::new(keys);
-    legend.columns = 2;
+    legend.columns = 1;
     legend.position = LegendPosition::AboveCenter;
     density.legend = Some(legend);
     fig.panels.push(density);
@@ -232,7 +217,7 @@ fn main() -> Result<()> {
     let dense = File::open("tables/examples/arecibo_plasma.h5")?;
     let r = dense.dataset("slant_range_km")?.read_raw::<f64>()?;
     let f = dense.dataset("offset_magnitude_hz")?.read_raw::<f64>()?;
-    let z = dense.dataset("fractional_excess")?.read_raw::<f64>()?;
+    let z = aided.dataset("filtered_excess")?.read_raw::<f64>()?;
     let mut profile = Figure::new(IntendedUse::ArticleWide);
     profile.height_mm = 119.;
     profile.raster_dpi = 850.;
@@ -295,6 +280,27 @@ fn main() -> Result<()> {
         vec![0., 2., 4., 6., 8., 10.],
     ));
     profile.save("figures/arecibo_plasma.png")?;
+    let mut comparison = Figure::new(IntendedUse::ArticleWide);
+    comparison.height_mm = 100.;
+    let mut pane = Panel::new(
+        Rect::new(22., 16., 144., 66.),
+        Axes::new(
+            [0.5, 4.5],
+            [110., 410.],
+            r"$N_e\;[10^{11}\,\mathrm{m}^{-3}]$",
+            "Slant range (km)",
+        ),
+    );
+    let points = x
+        .iter()
+        .zip(&density_values)
+        .filter(|(r, _)| **r >= 110. && **r <= 410.)
+        .map(|(&r, &v)| [v / 1e11, r])
+        .collect();
+    pane.push(Layer::Line(Line::new(points, "#245774")));
+    comparison.panels.push(pane);
+    comparison.save("figures/arecibo_density.png")?;
+
     let mut fig = Figure::new(IntendedUse::ArticleWide);
     fig.height_mm = 121.;
     let r = read("merged/range_km")?;

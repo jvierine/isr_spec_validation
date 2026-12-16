@@ -96,3 +96,24 @@ with h5py.File(sys.argv[1] if len(sys.argv)>1 else 'tables/examples/arecibo.h5')
                                weights=np.exp(-.5*(offset[keep]/40)**2)))
     assert np.all(g['conditional_sem_m3'][:]>0)
 print('Combined profile and symmetric endpoint checks passed')
+
+with h5py.File(sys.argv[2] if len(sys.argv)>2 else 'tables/examples/arecibo_plasma.h5') as plasma, \
+     h5py.File(sys.argv[4] if len(sys.argv)>4 else 'tables/examples/arecibo_density.h5') as density:
+    r = density['range_km'][:]
+    ne = density['ne_m3'][:]
+    pairs = density['pairs']
+    assert np.all(np.diff(r)>0) and np.all(ne>0)
+    assert np.all(np.diff(ne[(r>300)&(r<400)])<0)
+    np.testing.assert_allclose(np.interp(pairs['range_km'][:],r,ne),pairs['ne_m3'][:])
+    frequencies = pairs['signed_hz'][:]
+    assert frequencies.shape == (249,2) and np.max(abs(frequencies.sum(1))) < 6900
+    fp2 = (np.diff(frequencies,axis=1)[:,0]/2)**2 - 3*(860e6/c.c)**2*c.k*pairs['te_k'][:]/c.m_e
+    np.testing.assert_allclose(fp2,pairs['fp_hz'][:]**2)
+    raw = plasma['fractional_excess'][:]
+    clean = density['filtered_excess'][:]
+    for mask in [offsets<2.6e6,offsets>6.1e6]:
+        ratio = clean[:,:,mask].std()/raw[:,:,mask].std()
+        print('Off-line RMS ratio',ratio)
+        assert ratio < .5
+    np.testing.assert_allclose(clean[:,60:221:40].max(2),raw[:,60:221:40].max(2))
+print('Paired density, transition and display checks passed')
