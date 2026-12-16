@@ -75,5 +75,63 @@ fn main() -> Result<()> {
         fig.panels.push(panel);
     }
     fig.save("figures/arecibo_species.png")?;
+    let mut all = Figure::new(IntendedUse::ArticleWide);
+    all.width_mm = 294.;
+    all.height_mm = 164.;
+    let density = File::open("tables/examples/arecibo_density.h5")?;
+    let ranges = density.dataset("range_km")?.read_raw::<f64>()?;
+    let values = density.dataset("ne_m3")?.read_raw::<f64>()?;
+    let ticks = vec![200., 400., 600., 800., 1000., 1200.];
+    let mut ax = Axes::new(
+        [9.8, 11.8],
+        [100., 1300.],
+        r"$N_e\;(\mathrm{m}^{-3})$",
+        "Slant range (km)",
+    );
+    ax.yticks = ticks.clone();
+    ax.xticks = vec![10., 11.];
+    ax.xticklabels = Some(vec![r"$10^{10}$".into(), r"$10^{11}$".into()]);
+    let mut den = Panel::new(Rect::new(19., 22., 46., 124.), ax);
+    den.push(Layer::Line(Line::new(
+        ranges
+            .iter()
+            .zip(&values)
+            .map(|(x, v)| [v.log10(), *x])
+            .collect(),
+        "#245774",
+    )));
+    let mut legend = Legend::new(vec![LegendEntry::line(r"$N_e$", "#245774")]);
+    legend.position = LegendPosition::AboveCenter;
+    den.legend = Some(legend);
+    all.panels.push(den);
+    for (k, idx) in [2, 3, 0, 1].into_iter().enumerate() {
+        if idx == 3 {
+            let mut ax = Axes::new([-100., 400.], [100., 1300.], "Velocity (m/s)", "");
+            ax.xticks = vec![0., 200., 400.];
+            ax.yticks = ticks.clone();
+            let mut panel = Panel::new(Rect::new(0., 0., 46., 124.), ax);
+            let v = read("fit/vi_m_s")?;
+            let e = read("se/vi_m_s")?;
+            for j in (0..=192).step_by(8) {
+                panel.push(Layer::Line(Line::new(
+                    vec![[v[j] - e[j], r[j]], [v[j] + e[j], r[j]]],
+                    "#afa3c9",
+                )));
+            }
+            panel.push(Layer::Line(Line::new(
+                (0..=192).map(|j| [v[j], r[j]]).collect(),
+                "#58408e",
+            )));
+            let mut l = Legend::new(vec![LegendEntry::line(r"$v_i$", "#58408e")]);
+            l.position = LegendPosition::AboveCenter;
+            panel.legend = Some(l);
+            fig.panels.push(panel);
+        }
+        let mut p = fig.panels[idx].clone();
+        p.rect = Rect::new(76. + 55. * k as f64, 22., 43., 124.);
+        p.axes.as_mut().unwrap().ylabel.clear();
+        all.panels.push(p);
+    }
+    all.save("figures/arecibo_full.png")?;
     Ok(())
 }

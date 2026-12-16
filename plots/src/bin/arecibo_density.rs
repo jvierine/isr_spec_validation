@@ -31,6 +31,16 @@ fn blur(a: &[f64], cols: usize, step: usize, sigma: isize) -> Vec<f64> {
 }
 fn filter(a: &[f64], cols: usize) -> Vec<f64> {
     let rows = a.len() / cols;
+    // Remove the local spectral pedestal for narrow-line display only.
+    let residual: Vec<_> = (0..a.len())
+        .into_par_iter()
+        .map(|i| {
+            let start = i / cols * cols;
+            a[i] - median(a[start.max(i.saturating_sub(12))..(start + cols).min(i + 13)].to_vec())
+        })
+        .collect();
+    let original = a;
+    let a = residual.as_slice();
     let mut z = vec![];
     for row in a.chunks_exact(cols) {
         let m = median(row.to_vec());
@@ -41,25 +51,30 @@ fn filter(a: &[f64], cols: usize) -> Vec<f64> {
     let keep: Vec<_> = (0..a.len())
         .into_par_iter()
         .map(|i| {
-            let mut score = z[i].abs();
+            // Require support at the central bin. A bright crossing must not
+            // promote unrelated noise along every candidate slope.
+            let center = z[i].abs();
+            let mut score = center;
             let r = i / cols;
             let f = i % cols;
-            if r >= 2 && r + 2 < rows && f >= 48 && f + 48 < cols {
+            if center > 1.5 && r >= 2 && r + 2 < rows && f >= 48 && f + 48 < cols {
                 for j in cols - 24..=cols + 24 {
-                    let v = z[i - 2 * j] + z[i - j] + z[i] + z[i + j] + z[i + 2 * j];
-                    score = score.max(v.abs() / 5f64.sqrt());
+                    let mut neighbors = [z[i - 2 * j], z[i - j], z[i + j], z[i + 2 * j]];
+                    neighbors.sort_unstable_by(f64::total_cmp);
+                    let support = (neighbors[1] + neighbors[2]) * 0.5 * z[i].signum();
+                    score = score.max(center + support.min(center).max(0.));
                 }
             }
-            let u = ((score - 3.8) / 3.).clamp(0., 1.);
+            let u = ((score - 4.) / 2.).clamp(0., 1.);
             u * u * (3. - 2. * u)
         })
         .collect();
-    let smooth = |v: &[f64]| blur(&blur(v, cols, cols, 2), cols, 1, 8);
+    let smooth = |v: &[f64]| blur(&blur(v, cols, cols, 5), cols, 1, 16);
     let mask: Vec<_> = keep.iter().map(|v| 1. - v).collect();
     let background = smooth(&a.iter().zip(&mask).map(|(x, w)| x * w).collect::<Vec<_>>());
     let den = smooth(&mask);
     (0..a.len())
-        .map(|i| keep[i] * a[i] + mask[i] * background[i] / den[i].max(1e-12))
+        .map(|i| keep[i] * original[i] + mask[i] * background[i] / den[i].max(1e-12))
         .collect()
 }
 fn interp(x: &[f64], y: &[f64], t: f64) -> f64 {
