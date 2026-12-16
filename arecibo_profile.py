@@ -96,8 +96,8 @@ def plasma_pairs(h):
     return h['plasma_range_km'][:], f[peaks], strength.max(1), excess
 
 
-def merge(out, samples):
-    """Edge-normalized coherent product, conditional on the long-ACF fit."""
+def merge(out, samples, direct):
+    """Direct overlapping coherent product, conditional on the long-ACF fit."""
     fit = out['fit']
     r = fit['range_km'][:]
     lag = fit['lag_us'][:]
@@ -108,14 +108,25 @@ def merge(out, samples):
     weights = np.bincount(d.ravel())[2:13].astype(float)
     np.testing.assert_array_equal(lag[:n], np.arange(10,61,5))
     weights /= weights.sum()
-    measured = samples[:, :, :n].real @ weights
+    previous = samples[:, :, :n].real @ weights
+    measured = direct
     expected = fit['model_acf'][:, :n] @ weights
     # Local fixed-shape linearization at the fitted Debye length.
     response = expected / fit['ne_m3'][:]
     if np.any(response <= 0):
         raise ValueError("Nonpositive modeled power per electron")
     native = measured / response
-    smooth = gaussian_filter1d(native, 1., axis=1, mode='reflect')
+    # Smooth each pulse before estimating uncertainty, preserving range covariance.
+    sigma = np.interp(r, [150,180,300,400], [3.,10.,10.,15.])
+    u = (r[None,:]-r[:,None])/sigma[:,None]
+    w = np.exp(-0.5*u**2)
+    w[abs(u)>4] = 0
+    # Local linear fit avoids endpoint flattening.
+    linear = w * ((w*u**2).sum(1)[:,None] - u*(w*u).sum(1)[:,None])
+    linear /= linear.sum(1)[:,None]
+    bottom = r <= 150
+    linear[bottom] = gaussian_filter1d(np.eye(len(r)), 1., axis=1)[bottom]
+    smooth = native @ linear.T
     group = out.create_group('merged')
     for key in ['range_km', 'ti_k', 'te_k', 'velocity_positive_frequency_m_s']:
         group[key] = fit[key]
@@ -125,7 +136,10 @@ def merge(out, samples):
     group['response_per_density'] = response
     group['ne_native_m3'] = native.mean(0)
     group['ne_m3'] = smooth.mean(0)
-    group.attrs['range_sigma_km'] = r[1]-r[0]
+    group['range_sigma_km'] = sigma
+    group['range_weights'] = linear
+    group['previous_native_m3'] = previous.mean(0) / response
+    group['previous_conditional_sem_m3'] = previous.std(0,ddof=1)/response/np.sqrt(len(previous))
     for name, values in [('native', native), ('smooth', smooth),
                          ('lag10', samples[:,:,0].real / (fit['model_acf'][:,0]/fit['ne_m3'][:]))]:
         group[name+'_conditional_sem_m3'] = values.std(0,ddof=1)/np.sqrt(len(values))
@@ -137,6 +151,7 @@ def run(source, output):
         r = ranges[ranges < 480]
         lag = h["lag_us"][1:]  # Exclude anomalous adjacent-block correlation at 5 us.
         kernel = h['response_power'][:]
+        direct = h["direct_60us"][:].astype(float)
         samples = h["acf_per_pulse"][:, :, 1:]
         pairs = np.concatenate((samples.real, samples.imag), axis=2).astype(float)
         raw = pairs.mean(0)
@@ -199,7 +214,7 @@ def run(source, output):
         out['fit/observed_acf'] = raw
         out['fit/model_acf'] = model * gain
         out['fit/covariance_mean'] = cov
-        merge(out, samples)
+        merge(out, samples, direct)
         out['fit'].attrs['columns'] = 'Real lags followed by imaginary lags, later sample times conjugate earlier'
         out["calibration/excess"] = excess[valid]
         out["calibration/range_km"] = pr

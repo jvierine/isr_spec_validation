@@ -42,17 +42,13 @@ We adjust one power gain by the median ratio of fitted to plasma-line density an
 
 The merged product uses the same 1,533 coded pulses throughout. The conventional complex ACF fit supplies $T_i$, $T_e$ and $v_i$ unchanged. Their accuracy still depends on the assumed ion composition, regularization and pulse model. We only report these parameters within the fitted interval.
 
-For density we combine the real lag products from 10 to 60 µs. The weights count block pairs in two 60 µs coherent sums separated by 10 µs. We fold negative lags into positive lags and omit 0, 5 and 65 µs. Each lag is averaged over every available pair before weighting, which corrects for finite pulse length. The resulting estimator differs at the pulse edges from averaging sliding-window products directly.
+For density we coherently sum 12 matched complex voltage blocks (60 µs), advancing by 5 µs. For each pulse we average 75 real products of sums separated by 10 µs. From each product we subtract shared self-products and the 5 and 65 µs terms. The remaining 113 ordered pairs have absolute lags of 10–60 µs. We apply the corresponding pair weights to the modeled ACF to obtain the expected power. At each range we multiply the fitted density by the ratio of measured to expected power, holding spectral shape fixed.
 
-$$
-N_{e,\mathrm{hyb}} = N_{e,\mathrm{fit}}
-\frac{\sum_j w_j\,\mathrm{Re}\,R_j}
-{\sum_j w_j\,\mathrm{Re}\,R_{j,\mathrm{fit}}}.
-$$
+The blue profile uses a local linear regression on each pulse’s density with Gaussian range weights. Below 150 km we retain the original 3 km Gaussian smoothing. The Gaussian standard deviation increases to 10 km at 180 km, stays there through 300 km and increases to 15 km by 400 km. This trades fine structure for precision. The merged HDF5 group includes native and smoothed estimates and the range weights. The smoothed estimate differs from the five plasma-line densities by −5.0% to +8.9%.
 
-This local power conversion holds the fitted spectral shape fixed, including Debye length. The blue profile uses additional Gaussian smoothing with 3 km standard deviation (7.1 km FWHM). The merged HDF5 group retains both versions. The five plasma-line points constrain the original fit. The smoothed estimate differs from them by −6.4% to +5.5%.
+Between 180 and 420 km, the median ratio of pulse standard errors relative to the 10 µs lag alone is 0.51 before smoothing and 0.16 afterwards. At native spacing, the direct estimator has 3.7% larger median relative sampling error than the previous lag weighting. These comparisons hold the fit and gain fixed. They do not establish improved accuracy over the regularized full ACF fit.
 
-Between 180 and 420 km, the median ratio of pulse standard errors relative to using the 10 µs lag alone is 0.50 before smoothing and 0.27 afterwards. These comparisons hold the fit and gain fixed. They do not establish improved accuracy over the regularized full ACF fit.
+For display in both figures, the conventional fit uses local linear smoothing of log density with Gaussian width increasing from zero at 150 km to 10 km at 180 km. The coarse coded and uncoded topside curves in the next figure use 40 km width. The original fit and coarse proxies remain in the data file.
 
 ## Ion-line lag products and topside density
 

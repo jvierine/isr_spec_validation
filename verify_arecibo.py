@@ -62,7 +62,13 @@ with h5py.File(sys.argv[1] if len(sys.argv)>1 else 'tables/examples/arecibo.h5')
         np.testing.assert_array_equal(merged[key][:], h['fit/'+key][:])
     w = merged['weights'][:]
     np.testing.assert_allclose(w.sum(), 1)
-    np.testing.assert_allclose(merged['power'][:], h['fit/observed_acf'][:, :11] @ w)
+    np.testing.assert_allclose(merged['previous_native_m3'][:] * merged['response_per_density'][:],
+                               h['fit/observed_acf'][:, :11] @ w)
+    weights = merged['range_weights'][:]
+    np.testing.assert_allclose(weights.sum(1), 1)
+    np.testing.assert_allclose(merged['ne_m3'][:], weights @ merged['ne_native_m3'][:])
+    assert np.allclose(merged['range_sigma_km'][:][merged['range_km'][:] <= 150], 3)
+    assert np.max(abs(np.interp(x, merged['range_km'][:], merged['ne_m3'][:])/anchors-1)) < .10
     np.testing.assert_allclose(merged['ne_native_m3'][:], merged['power'][:] / merged['response_per_density'][:])
     assert np.isfinite(merged['ne_m3'][:]).all()
 print('Merged density and ACF parameter checks passed')

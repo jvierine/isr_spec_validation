@@ -30,6 +30,7 @@ def measurements(directory, limit):
     times = []
     aperture = []
     products = []
+    direct = []
     for i in range((last - first + 1) // IPP):
         z = reader.read_vector_1d(first + i * IPP, IPP, 'ch')[TX:]
         tx = z[:N]
@@ -65,6 +66,16 @@ def measurements(directory, limit):
         product = (coherent[:, 2:] * coherent[:, :-2].conj()).real
         energy = np.cumsum(np.pad(abs(v)**2, ((0, 0), (1, 0))), axis=1)
         diagonal = (energy[:, 12:-2] - energy[:, 2:-12]) / 12
+        if coded:
+            # Keep only 10–60 us separations in the direct overlapping product.
+            adjacent = (a[:, 1:] * a[:, :-1].conj()).real
+            prefix = np.pad(adjacent.cumsum(axis=1), ((0,0),(1,0)))
+            # +1 pairs use earlier indices 1..11 and -1 pairs use 2..10.
+            near = (prefix[:,12:-1] - prefix[:,1:-12]
+                    + prefix[:,11:-2] - prefix[:,2:-11])
+            far = (a[:,13:] * a[:,:-13].conj()).real
+            cleaned = 12 * (product[R < 480] - diagonal[R < 480]) - near - far
+            direct.append(cleaned.mean(1) / 113)
         hybrid[coded].append((product - diagonal).mean(axis=1))
         if count[coded] % 100 == 0:
             print(count, flush=True)
@@ -73,7 +84,7 @@ def measurements(directory, limit):
     # Mean Doppler power response of the measured, range-integrated main lobe.
     aperture = np.asarray(aperture)
     kernel = np.mean(abs(fft.fft(aperture, 3200, axis=2))**2, axis=(0, 1))
-    return kernel, ion / count[1], [np.array(x) for x in hybrid], plasma / np.array(count)[:, None, None], times, count, products
+    return kernel, ion / count[1], [np.array(x) for x in hybrid], plasma / np.array(count)[:, None, None], times, count, products, direct
 
 
 def main():
@@ -82,7 +93,7 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--limit', type=int, default=3000)
     args = parser.parse_args()
-    kernel, ion, hybrid, plasma, times, count, products = measurements(args.directory, args.limit)
+    kernel, ion, hybrid, plasma, times, count, products, direct = measurements(args.directory, args.limit)
     with h5py.File(args.output, 'x') as h:
         h.attrs['doi'] = '10.5281/zenodo.16780141'
         h['response_power'] = kernel
@@ -93,6 +104,7 @@ def main():
         h['plasma_power'] = plasma
         h['plasma_range_km'] = np.arange(25000, 135000, 5000) * constants.c / (2 * FS * 1000)
         h["ion_power"] = ion
+        h["direct_60us"] = np.asarray(direct)
         h["acf_per_pulse"] = np.asarray(products)
         h["lag_us"] = np.arange(5, 440, 5)
         h["hybrid_per_pulse"] = hybrid[1]

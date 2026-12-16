@@ -2,6 +2,41 @@ use anyhow::Result;
 use hdf5::File;
 use rustplotlib::*;
 
+// Display only. Local linear regression avoids flattening the ends of the profile.
+fn smooth(r: &[f64], values: &[f64], coarse: bool) -> Vec<f64> {
+    r.iter()
+        .zip(values)
+        .map(|(&x, &v)| {
+            if x <= 150. {
+                return v;
+            }
+            let width = if coarse {
+                40.
+            } else {
+                10. * ((x - 150.) / 30.).min(1.)
+            };
+            let (mut a, mut b, mut c, mut d, mut e) = (0., 0., 0., 0., 0.);
+            for (&t, &n) in r.iter().zip(values) {
+                let u = (t - x) / width;
+                if u.abs() > 4. {
+                    continue;
+                }
+                let w = (-0.5 * u * u).exp();
+                a += w;
+                b += w * u;
+                c += w * u * u;
+                d += w * n.ln();
+                e += w * u * n.ln();
+            }
+            if a * c - b * b <= 1e-12 {
+                v
+            } else {
+                ((c * d - b * e) / (a * c - b * b)).exp()
+            }
+        })
+        .collect()
+}
+
 fn main() -> Result<()> {
     let h = File::open("tables/examples/arecibo.h5")?;
     let read = |name: &str| h.dataset(name)?.read_raw::<f64>();
@@ -24,10 +59,14 @@ fn main() -> Result<()> {
     ] {
         let r = read(&format!("{group}/range_km"))?;
         let n = read(&format!("{group}/{field}"))?;
-        let points = r
-            .iter()
+        let (x, y): (Vec<_>, Vec<_>) = r
+            .into_iter()
             .zip(n)
-            .filter(|(x, _)| group == "fit" || (**x >= 300. && (group != "coded" || **x < 850.)))
+            .filter(|(x, _)| group == "fit" || (*x >= 300. && (group != "coded" || *x < 850.)))
+            .unzip();
+        let points = x
+            .iter()
+            .zip(smooth(&x, &y, group != "fit"))
             .map(|(x, y)| [y.log10(), *x])
             .collect();
         density.push(Layer::Line(Line::new(points, color)));
@@ -258,7 +297,13 @@ fn main() -> Result<()> {
         let mut panel = Panel::new(Rect::new(18. + i as f64 * 54., 24., 43., 80.), axes);
         let mut entries = vec![];
         for (key, name, color) in series {
-            let points = read(key)?
+            let v = read(key)?;
+            let v = if key == "fit/ne_m3" {
+                smooth(&r, &v, false)
+            } else {
+                v
+            };
+            let points = v
                 .into_iter()
                 .zip(&r)
                 .map(|(v, r)| [if i == 0 { v / 1e11 } else { v }, *r])
