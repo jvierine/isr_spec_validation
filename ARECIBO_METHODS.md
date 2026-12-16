@@ -139,3 +139,17 @@ conda run -n base python verify_species.py
 cargo run --release --locked --manifest-path plots/Cargo.toml --bin arecibo
 cargo run --release --locked --manifest-path plots/Cargo.toml --bin arecibo_species
 ```
+
+## Topside temperature sensitivity
+
+![Comparison of the original fit and the weak temperature prior](figures/arecibo_priors.png)
+
+We refit both pulse types using their saved mean lag products and covariances. At temperature knots above 800 km slant range, the weak prior penalizes negative slopes in either temperature with a scale of 2 K/km and ratios below unity with a scale of 0.10 in Te/Ti. Each penalty is half the squared violation in units of its scale. The stronger test halves both scales. These are sensitivity tests. Neither constraint is a physical requirement.
+
+Above 800 km the long-pulse RMS residual after covariance whitening changes from 1.138 to 1.140. At 1,091 km the weak prior changes H⁺ from 29.2% to 29.0% and He⁺ from 7.5% to 4.8%. The temperature downturn is poorly constrained. The original sampling errors apply only to the original solution.
+
+[Three solutions](tables/examples/arecibo_priors.h5) share the original gate order (coded then long pulse) and lag columns (real then imaginary). The modeled long-pulse values include the fitted real background.
+
+```sh
+conda run -n base python arecibo_species.py tables/examples/arecibo_species.h5 --stats tables/examples/arecibo.h5 tables/examples/arecibo_ambiguity.h5 priors.h5
+```

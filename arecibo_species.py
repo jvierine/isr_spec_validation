@@ -20,15 +20,25 @@ def stats(a):
 
 
 def run(measurements, long, profile, ambiguity, output):
-    with h5py.File(measurements) as h, h5py.File(long) as lp, h5py.File(profile) as p:
-        step = h['range_km'][2]-h['range_km'][0]
-        r = h['range_km'][0]+np.arange(214)*step
-        lag = lp['lag_us'][:]
-        np.testing.assert_array_equal(lag,h['lag_us'][1:81:2])
-        a,ca,aj = stats(h['acf_per_pulse'][:,::2,1:81:2])
-        li = np.arange(16,99,3)
-        b,cb,bj = stats(lp['acf'][:,li])
-        np.testing.assert_allclose(lp['range_km'][:][li],r[li*2])
+    li = np.arange(16,99,3)
+    if long == '--stats':
+        with h5py.File(measurements) as h:
+            r,lag=h['range_km'][:],h['lag_us'][:]
+            a,ca,b,cb=[h[g+'/'+k][:] for g in ('coded','long') for k in ('measured','covariance')]
+            np.testing.assert_allclose(h['long/range_km'][:],r[li*2])
+            np.testing.assert_allclose(h['coded/range_km'][:],r[:len(a)])
+            aj,bj=[],[]
+    else:
+        with h5py.File(measurements) as h, h5py.File(long) as lp:
+            step = h['range_km'][2]-h['range_km'][0]
+            r = h['range_km'][0]+np.arange(214)*step
+            lag = lp['lag_us'][:]
+            np.testing.assert_array_equal(lag,h['lag_us'][1:81:2])
+            a,ca,aj = stats(h['acf_per_pulse'][:,::2,1:81:2])
+            b,cb,bj = stats(lp['acf'][:,li])
+            np.testing.assert_allclose(lp['range_km'][:][li],r[li*2])
+    step=r[1]-r[0]
+    with h5py.File(profile) as p:
         gain = p['calibration/gain'][()]
         pr = p['calibration/range_km'][:]
         pf = p['calibration/frequency_hz'][:]
@@ -87,7 +97,18 @@ def run(measurements, long, profile, ambiguity, output):
         fp2 = np.interp(pr,r,ne)*1e11*c.e**2/(4*np.pi**2*c.epsilon_0*c.m_e)
         return ((fp2+3*(860e6/c.c)**2*c.k*np.interp(pr,r,t*ratio)/c.m_e)/pf**2-1)/.03
     constant = np.r_[np.ones(n),np.zeros(n)]
-    def solve(x0,offset,limit=.95):
+    def thermal(x):
+        # One-sided soft penalties at temperature knots. Slopes in K per km.
+        k=np.flatnonzero(grids[1]>=800)
+        t=x[cuts[1]:cuts[2]][k]*1000
+        q=x[cuts[2]:cuts[3]][k]
+        dt=np.eye(len(x))[cuts[1]+k]*1000
+        dq=np.eye(len(x))[cuts[2]+k]
+        diff=np.diff(np.eye(len(k)),axis=0)/np.diff(grids[1][k])[:,None]
+        v=np.r_[diff@t/2,diff@(t*q)/2,(q-1)/.10]
+        J=np.vstack([diff@dt/2,diff@(q[:,None]*dt+t[:,None]*dq)/2,dq/.10])
+        return np.minimum(v,0),J*(v<0)[:,None]
+    def solve(x0,offset,limit=.95,strength=0.):
         W = white.copy()
         if offset:
             direction = W[nc:]@constant
@@ -96,7 +117,7 @@ def run(measurements, long, profile, ambiguity, output):
         def residual(x):
             p = profiles(x)
             diff = mix(intrinsic(p),x)-data
-            return np.r_[np.einsum('ijk,ik->ij',W,diff).ravel(),penalty@x[:-1],anchors(p)]
+            return np.r_[np.einsum('ijk,ik->ij',W,diff).ravel(),penalty@x[:-1],anchors(p),strength*thermal(x)[0]]
         def jac(x):
             p = profiles(x)
             z = intrinsic(p)
@@ -113,7 +134,7 @@ def run(measurements, long, profile, ambiguity, output):
             last = mix(z,x)
             last[:nc] = 0
             return np.vstack([(W@np.concatenate([grad,last[:,:,None]],2)).reshape(data.size,-1),
-                              np.pad(np.vstack([penalty,np.hstack(pl)]),((0,0),(0,1)))])
+                              np.pad(np.vstack([penalty,np.hstack(pl)]),((0,0),(0,1))),strength*thermal(x)[1]])
         bounds = (np.r_[np.repeat([-8,.15,.85,-5,0,0],sizes),0],
                   np.r_[np.repeat([6,6,5,5,.999,limit],sizes),10])
         sol = least_squares(residual,np.clip(x0,*bounds),jac=jac,bounds=bounds,ftol=1e-7,max_nfev=70)
@@ -134,6 +155,24 @@ def run(measurements, long, profile, ambiguity, output):
     x0 = np.r_[np.log(np.interp(grids[0],r,base)/1e11),np.clip((grids[1]-100)/350+.3,.3,2.),
                np.repeat([1.6,0,.15,.05],sizes[2:]),np.log(250)]
     sol,p,pred,bg = solve(x0,True)
+    if long == '--stats':
+        with h5py.File(measurements) as ref, h5py.File(output,'x') as out:
+            np.testing.assert_allclose(sol.cost,ref.attrs['cost'],rtol=1e-5)
+            out['range_km']=r
+            out['lag_us']=lag
+            for key,strength in [('baseline',0.),('weak',1.),('stronger',2.)]:
+                fit,params,model,background=solve(sol.x,True,strength=strength) if strength else (sol,p,pred,bg)
+                group=out.create_group(key)
+                ne,t,q,v,h,he=params
+                for name,val in zip(['ne_m3','ti_k','te_k','vi_m_s','h_fraction','he_fraction'],[ne*1e11,t,t*q,v,h,he]):
+                    group[name]=val
+                group['long_background']=background
+                group['modeled']=model
+                group.attrs['strength']=strength
+                group.attrs['data_cost']=.5*np.sum(np.einsum('ijk,ik->ij',white,model-data)**2)
+                group.attrs['cost']=fit.cost
+                print(key,dict(group.attrs))
+        return
     other,q,_,_ = solve(sol.x,False)
     null,_,_,_ = solve(sol.x,True,1e-7)
     # Each replicate drops one contiguous block in each of the two recordings.
