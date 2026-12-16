@@ -4,6 +4,20 @@
 
 On 11 May 2016 at 11:43:54 UTC, the Arecibo recording captured both coded and uncoded long pulses. The full archive contains 1,533 coded and 1,067 uncoded pulses over 26 seconds. The first 10.67 seconds are uncoded and the remaining 15.33 seconds are coded. All distances below are **slant ranges**.
 
+## Joint full-profile inversion with H⁺ and He⁺
+
+![Light-ion fractions and electron and ion temperatures with block sampling errors](figures/arecibo_species.png)
+
+[Download the four-ion solution and measured and fitted ACFs](tables/examples/arecibo_species.h5)
+
+This separate inversion fits electron density, a common ion temperature and velocity, the electron-to-ion temperature ratio and two light-ion fractions. The fractions are number densities divided by electron density. The remaining ions are O⁺ and NO⁺ in the same prescribed heavy-ion ratio as below. Light-ion abundances taper to zero below 300 km and are only shown from 300 km. Composition knots are spaced about 95 km apart. Adjacent plotted points are correlated.
+
+Both pulse types contribute 40 complex lags at 10–400 µs. The coded response uses the measured ambiguity function on a 6 km grid through 666 km. The uncoded response uses the triangular overlap of a 440 µs rectangular pulse at each lag. Uncoded gates are spaced 36 km apart and weighted by 36/66 in the objective to approximate their overlap. We retain the coded plasma-line gain, constrain the five frequencies and fit a relative gain for the long pulse. Both observations share one profile despite their different acquisition times.
+
+**Sensitivity to the background.** A real constant across lags is fitted separately at each long-pulse range to absorb persistent zero-frequency power. Above roughly 850 km, omitting it changes temperatures and composition substantially. At 971 km the H⁺ estimate changes from 26% to 36% and the electron temperature from 3066 K to 1263 K. Both solutions are saved. The upper profiles are provisional. Adding He⁺ reduces the penalized least-squares cost from 4762 to 4713. This is not a detection significance.
+
+Horizontal bars are one block jackknife standard error. Each of 12 refits omits one contiguous twelfth of each pulse sequence, retaining calibration, measured covariance weights and regularization. Errors exclude systematic uncertainty in the background, ion mixture, pulse shape and unmagnetized spectral model.
+
 ## High-resolution plasma-line profile
 
 ![Coded plasma lines with calibration pairs circled](figures/arecibo_plasma.png)
@@ -44,9 +58,11 @@ The merged product uses the same 1,533 coded pulses throughout. The conventional
 
 For density we coherently sum 12 matched complex voltage blocks (60 µs), advancing by 5 µs. For each pulse we average 75 real products of sums separated by 10 µs. From each product we subtract shared self-products and the 5 and 65 µs terms. The remaining 113 ordered pairs have absolute lags of 10–60 µs. We apply the corresponding pair weights to the modeled ACF to obtain the expected power. At each range we multiply the fitted density by the ratio of measured to expected power, holding spectral shape fixed.
 
-The blue profile uses a local linear regression on each pulse’s density with Gaussian range weights. Below 150 km we retain the original 3 km Gaussian smoothing. The Gaussian standard deviation increases to 10 km at 180 km, stays there through 300 km and increases to 15 km by 400 km. This trades fine structure for precision. The merged HDF5 group includes native and smoothed estimates and the range weights. The smoothed estimate differs from the five plasma-line densities by −4.8% to +9.0%.
+The blue profile uses a local linear regression on each pulse’s density with Gaussian range weights. Below 150 km we retain the original 3 km Gaussian smoothing. The Gaussian standard deviation increases to 10 km at 180 km, stays there through 245 km and increases smoothly to 30 km by 335 km. This trades fine structure for precision. The merged HDF5 group includes native and smoothed estimates and the range weights. The smoothed estimate differs from the five plasma-line densities by −4.8% to +7.8%.
 
-Between 180 and 420 km, the median ratio of pulse standard errors relative to the 10 µs lag alone is 0.51 before smoothing and 0.16 afterwards. At native spacing, the direct estimator has 3.7% larger median relative sampling error than the previous lag weighting. These comparisons hold the fit and gain fixed. They do not establish improved accuracy over the regularized full ACF fit.
+Between 180 and 420 km, the median ratio of pulse standard errors relative to the 10 µs lag alone is 0.51 before smoothing and 0.11 afterwards. At native spacing, the direct estimator has 3.7% larger median relative sampling error than the previous lag weighting. These comparisons hold the fit and gain fixed. They do not establish improved accuracy over the regularized full ACF fit.
+
+A separate [16-block sampling test](tables/examples/arecibo_sampling.h5) refits the coded ACF after leaving out each successive block of about 0.96 s. At 333 km the original density was 9.9 ± 3.0% below the geometric mean of the gates 30 km either side. The wider smoothing reduces this dip to 1.0 ± 0.6%. The contrast was selected after inspection. Smoothing suppresses structure of this width regardless of its origin.
 
 For display in both figures, the conventional fit uses local linear smoothing of log density with Gaussian width increasing from zero at 150 km to 10 km at 180 km. The coarse coded and uncoded topside curves in the next figure use 40 km width. The original fit and coarse proxies remain in the data file.
 
@@ -103,6 +119,10 @@ conda run -n base python arecibo_ambiguity.py arecibo_snippet ambiguity.h5
 conda run -n base python arecibo_profile.py measurements.h5 profile.h5 ambiguity.h5
 conda run -n base python arecibo_plasma.py arecibo_snippet plasma.h5
 conda run -n base python arecibo_residuals.py arecibo_snippet measurements.h5 profile.h5 residuals.h5
+conda run -n base python arecibo_long.py arecibo_snippet long.h5
+conda run -n base python arecibo_species.py measurements.h5 long.h5 profile.h5 ambiguity.h5 species.h5
+conda run -n base python arecibo_sampling.py measurements.h5 profile.h5 ambiguity.h5 sampling.h5
+conda run -n base python verify_species.py species.h5
 conda run -n base python verify_arecibo.py profile.h5 plasma.h5 ambiguity.h5
 ```
 
@@ -110,5 +130,7 @@ The included HDF5 file contains the signed frequency axes, both plasma spectra, 
 
 ```sh
 conda run -n base python verify_arecibo.py
+conda run -n base python verify_species.py
 cargo run --release --locked --manifest-path plots/Cargo.toml --bin arecibo
+cargo run --release --locked --manifest-path plots/Cargo.toml --bin arecibo_species
 ```

@@ -32,7 +32,7 @@ def range_operator(path, r, lag):
                              shape=(n*len(r),n*len(r)))
 
 
-def fit(r, lag, data, whitening, kernel, pairs=None):
+def fit(r, lag, data, whitening, kernel, pairs=None, initial=None, return_state=False):
     # Each knot controls both adjacent intervals. Density varies on finer scales.
     grids = [np.r_[r[:65:2], r[69:-1:5], r[-1]], *[np.linspace(r[0], r[-1], 19)] * 3]
     bases = [np.stack([np.interp(r, grid, row) for row in np.eye(len(grid))], 1)
@@ -101,12 +101,14 @@ def fit(r, lag, data, whitening, kernel, pairs=None):
     def expand(values):
         return np.repeat(values, list(map(len, grids)))
 
-    result = optimize.least_squares(residual, expand([0., 1., 1.5, 0.]), jac=jacobian,
+    result = optimize.least_squares(residual, initial if initial is not None else expand([0., 1., 1.5, 0.]), jac=jacobian,
                                     bounds=(expand([-8., .15, .85, -5.]), expand([6., 4., 5., 5.])),
                                     max_nfev=70, ftol=1e-6)
     if not result.success:
         raise RuntimeError(result.message)
     params = profiles(result.x)
+    if return_state:
+        return params, mix(model(params)), result.x
     return params, mix(model(params))
 
 
@@ -118,6 +120,23 @@ def plasma_pairs(h):
     strength = np.minimum(excess[:, bins], excess[:, -bins])
     peaks = bins[strength.argmax(1)]
     return h['plasma_range_km'][:], f[peaks], strength.max(1), excess
+
+
+def range_weights(r, previous=False):
+    # Smooth each pulse before estimating uncertainty, preserving range covariance.
+    sigma = np.interp(r, [150,180,300,400], [3.,10.,10.,15.])
+    if not previous:
+        transition = np.clip((r-245)/90,0,1)
+        sigma = np.minimum(sigma,10.) + 20.*transition**2*(3-2*transition)
+    u = (r[None,:]-r[:,None])/sigma[:,None]
+    w = np.exp(-0.5*u**2)
+    w[abs(u)>4] = 0
+    # Local linear fit avoids endpoint flattening.
+    linear = w * ((w*u**2).sum(1)[:,None] - u*(w*u).sum(1)[:,None])
+    linear /= linear.sum(1)[:,None]
+    bottom = r <= 150
+    linear[bottom] = gaussian_filter1d(np.eye(len(r)), 1., axis=1)[bottom]
+    return linear, sigma
 
 
 def merge(out, samples, direct):
@@ -140,16 +159,7 @@ def merge(out, samples, direct):
     if np.any(response <= 0):
         raise ValueError("Nonpositive modeled power per electron")
     native = measured / response
-    # Smooth each pulse before estimating uncertainty, preserving range covariance.
-    sigma = np.interp(r, [150,180,300,400], [3.,10.,10.,15.])
-    u = (r[None,:]-r[:,None])/sigma[:,None]
-    w = np.exp(-0.5*u**2)
-    w[abs(u)>4] = 0
-    # Local linear fit avoids endpoint flattening.
-    linear = w * ((w*u**2).sum(1)[:,None] - u*(w*u).sum(1)[:,None])
-    linear /= linear.sum(1)[:,None]
-    bottom = r <= 150
-    linear[bottom] = gaussian_filter1d(np.eye(len(r)), 1., axis=1)[bottom]
+    linear, sigma = range_weights(r)
     smooth = native @ linear.T
     group = out.create_group('merged')
     for key in ['range_km', 'ti_k', 'te_k', 'velocity_positive_frequency_m_s']:
