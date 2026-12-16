@@ -54,7 +54,9 @@ For display in both figures, the conventional fit uses local linear smoothing of
 
 ![Density profile and measured and modeled complex ACF at 240 km](figures/arecibo.png)
 
-**Left.** The joint fit is blue and plasma-line densities are red. The green coded and orange uncoded curves show hybrid density proxies. The coded curve stops at 841 km because subsequent gates have poor sensitivity. The uncoded estimate reaches 1,291 km, where it is about 9.7 × 10⁹ m⁻³. The recording provides delay without a verified elevation angle.
+**Left.** The combined profile uses the short-lag coded density through 360 km and the uncoded proxy above 420 km. A raised cosine transfers the weight between them over 60 km within their calibration overlap. The pulses were recorded sequentially. Pale lines give one conditional standard error, assuming independent pulses and fixed gain and temperatures. This is a composite with changing range resolution. See the [separate estimates](figures/arecibo_components.png) for their disagreement.
+
+The uncoded branch averages range-corrected power with 40 km Gaussian width truncated at ±60 km. All 41 gates must be available, so the final center is 1,259 km. The native proxy rises by (1.31 ± 0.79) × 10⁹ m⁻³ between 1,210–1,235 and 1,260–1,285 km. This weak feature is present before endpoint smoothing. The individual products and unsmoothed proxy remain available in HDF5. Beam elevation was unavailable.
 
 **Right.** At 240 km both ACF components share the measured real 10 µs normalization. Bars show one pulse-based standard error with normalization held fixed. The fit uses unnormalized data. The imaginary component is noisy and provides limited evidence for drift.
 
@@ -83,6 +85,8 @@ For each lag we sum the modeled plasma ACF at $r+d$ times $W_j(d)$ over ±66 km,
 
 At 240 km the observed short-lag oscillation remains stronger than predicted. For lags 15–75 µs, subtract the average of both neighbors, reverse the sign on even multiples of 5 µs and average. In units of the observed real 10 µs ACF the measured contrast is +0.221 and the modeled contrast is −0.020. The conditional standard error is 0.098 using the measured lag covariance with normalization held fixed. This diagnostic was selected after inspecting the data.
 
+The [residual check](tables/examples/arecibo_residuals.h5) repeats the measurement on 21 delays around 240 km. Moving 150 m either way changes the standardized residual from +2.45 to +0.92 or −0.09. In 4,000 trials with random signs applied to centered pulse residuals across all gates together, 55% had a maximum absolute contrast in 180–350 km at least as large as observed. This diagnostic assumes independent pulses and a fixed model. The data do not establish a repeatable correction for alternating lags.
+
 For both pulse types we sum twelve consecutive 5 µs complex blocks, advancing by one block. We form the real lag product at 10 µs **after** coherent integration and subtract the ten shared blocks’ diagonal power contribution. We average ten adjacent gates, apply range squared and scale each result separately to the calibrated fit over 300–420 km. No deconvolution is applied.
 
 At 841 km the coded and uncoded proxies are respectively **(2.06 ± 0.61)** and **(1.94 ± 0.03) × 10¹⁰ m⁻³**. Errors are pulse standard errors assuming independent pulses. They exclude calibration, correlations between pulses and uncertainty in the spectral shape. The uncoded 440 µs pulse spans about 66 km in range. Its smoother estimate averages a broader volume. Both proxies depend on the local spectrum and range ambiguity. The file retains signed estimates through 1,291 km, where the coded estimate becomes unreliable.
@@ -98,6 +102,7 @@ conda run -n base python arecibo_example.py arecibo_snippet measurements.h5
 conda run -n base python arecibo_ambiguity.py arecibo_snippet ambiguity.h5
 conda run -n base python arecibo_profile.py measurements.h5 profile.h5 ambiguity.h5
 conda run -n base python arecibo_plasma.py arecibo_snippet plasma.h5
+conda run -n base python arecibo_residuals.py arecibo_snippet measurements.h5 profile.h5 residuals.h5
 conda run -n base python verify_arecibo.py profile.h5 plasma.h5 ambiguity.h5
 ```
 

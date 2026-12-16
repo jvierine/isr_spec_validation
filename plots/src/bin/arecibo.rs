@@ -52,26 +52,21 @@ fn main() -> Result<()> {
         ),
     );
     let mut keys = Vec::new();
-    for (group, field, name, color) in [
-        ("fit", "ne_m3", "Joint fit", "#245774"),
-        ("uncoded", "ne_proxy_m3", "Uncoded", "#ad5122"),
-        ("coded", "ne_proxy_m3", "Coded", "#408367"),
-    ] {
-        let r = read(&format!("{group}/range_km"))?;
-        let n = read(&format!("{group}/{field}"))?;
-        let (x, y): (Vec<_>, Vec<_>) = r
-            .into_iter()
-            .zip(n)
-            .filter(|(x, _)| group == "fit" || (*x >= 300. && (group != "coded" || *x < 850.)))
-            .unzip();
-        let points = x
+    let ranges = read("combined/range_km")?;
+    let values = read("combined/ne_m3")?;
+    let errors = read("combined/conditional_sem_m3")?;
+    for sign in [-1., 1., 0.] {
+        let color = if sign == 0. { "#245774" } else { "#9fbdcb" };
+        let points = ranges
             .iter()
-            .zip(smooth(&x, &y, group != "fit"))
-            .map(|(x, y)| [y.log10(), *x])
+            .zip(&values)
+            .zip(&errors)
+            .map(|((&r, &n), &e)| [(n + sign * e).log10(), r])
             .collect();
         density.push(Layer::Line(Line::new(points, color)));
-        keys.push(LegendEntry::line(name, color));
     }
+    keys.push(LegendEntry::line("Combined", "#245774"));
+    keys.push(LegendEntry::line("± SE", "#9fbdcb"));
     for (r, n) in read("calibration/range_km")?
         .iter()
         .zip(read("calibration/ne_m3")?)
@@ -140,6 +135,52 @@ fn main() -> Result<()> {
         fig.panels.push(panel);
     }
     fig.save("figures/arecibo.png")?;
+    let mut density = Panel::new(
+        Rect::new(22., 26., 65., 87.),
+        Axes::new(
+            [9.7, 11.8],
+            [100., 1320.],
+            r"$\log_{10}(N_e\,\mathrm{m}^{3})$",
+            "Slant range (km)",
+        ),
+    );
+    let mut keys = Vec::new();
+    for (group, field, name, color) in [
+        ("fit", "ne_m3", "Joint fit", "#245774"),
+        ("uncoded", "ne_proxy_m3", "Uncoded", "#ad5122"),
+        ("coded", "ne_proxy_m3", "Coded", "#408367"),
+    ] {
+        let r = read(&format!("{group}/range_km"))?;
+        let n = read(&format!("{group}/{field}"))?;
+        let (x, y): (Vec<_>, Vec<_>) = r
+            .into_iter()
+            .zip(n)
+            .filter(|(x, _)| group == "fit" || (*x >= 300. && (group != "coded" || *x < 850.)))
+            .unzip();
+        let points = x
+            .iter()
+            .zip(smooth(&x, &y, group != "fit"))
+            .map(|(x, y)| [y.log10(), *x])
+            .collect();
+        density.push(Layer::Line(Line::new(points, color)));
+        keys.push(LegendEntry::line(name, color));
+    }
+    for (r, n) in read("calibration/range_km")?
+        .iter()
+        .zip(read("calibration/ne_m3")?)
+    {
+        density.push(Layer::Line(Line::new(
+            vec![[n.log10() - 0.035, *r], [n.log10() + 0.035, *r]],
+            "#95253c",
+        )));
+    }
+    keys.push(LegendEntry::line("Plasma", "#95253c"));
+    let mut legend = Legend::new(keys);
+    legend.columns = 2;
+    legend.position = LegendPosition::AboveCenter;
+    density.legend = Some(legend);
+    fig.panels[0] = density;
+    fig.save("figures/arecibo_components.png")?;
     let f = read("plasma_frequency_hz")?;
     let peaks = read("calibration/frequency_hz")?;
     let excess = read("calibration/excess")?;

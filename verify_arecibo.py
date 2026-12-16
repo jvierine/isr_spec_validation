@@ -81,3 +81,18 @@ with h5py.File(sys.argv[3] if len(sys.argv)>3 else 'tables/examples/arecibo_ambi
     assert np.allclose(kernel[:10,2200],1,atol=.01)
     assert abs(kernel[1].sum()) > 4*abs(kernel[2].sum())
 print('Range–lag response checks passed')
+
+with h5py.File(sys.argv[1] if len(sys.argv)>1 else 'tables/examples/arecibo.h5') as h:
+    g = h['combined']
+    x = g['range_km'][:]
+    alpha = g['uncoded_weight'][:]
+    assert np.all(np.diff(x)>0) and np.all(np.diff(alpha)>=0)
+    assert np.all(alpha[x<=360]==0) and np.all(alpha[x>=420]==1)
+    np.testing.assert_allclose(g['ne_m3'][:][x<=360], h['merged/ne_m3'][:][h['merged/range_km'][:]<=360])
+    offset = g['uncoded_native_range_km'][:] - x[-1]
+    keep = abs(offset)<=60
+    assert keep.sum()==41 and abs(offset[keep].mean())<1e-6
+    np.testing.assert_allclose(g['ne_m3'][-1], np.average(g['uncoded_native_m3'][:][keep],
+                               weights=np.exp(-.5*(offset[keep]/40)**2)))
+    assert np.all(g['conditional_sem_m3'][:]>0)
+print('Combined profile and symmetric endpoint checks passed')

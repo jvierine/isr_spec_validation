@@ -169,6 +169,37 @@ def merge(out, samples, direct):
         group[name+'_conditional_sem_m3'] = values.std(0,ddof=1)/np.sqrt(len(values))
 
 
+def combine(out, ranges, long):
+    """Use only full symmetric topside windows. Keep individual products intact."""
+    group = out.create_group('combined')
+    merged = out['merged']
+    r = merged['range_km'][:]
+    # 41 native gates span +/-60 km. Center bins on the original range grid.
+    x = ranges[20:-20]
+    weights = np.exp(-0.5*((ranges[None,:]-x[:,None])/40)**2)
+    weights[abs(ranges[None,:]-x[:,None]) > 60] = 0
+    assert np.all((weights>0).sum(axis=1)==41)
+    weights /= weights.sum(1)[:,None]
+    proxy = long * ranges**2 * out['uncoded/scale'][()]
+    lp = proxy @ weights.T
+    np.testing.assert_allclose(x[:len(r)-20],r[20:])
+    alpha = (1-np.cos(np.pi*np.clip((x-360)/60,0,1)))/2
+    indices = np.minimum(np.arange(len(x))+20,len(r)-1)
+    ne = (1-alpha)*merged['ne_m3'][:][indices]+alpha*lp.mean(0)
+    sem = np.hypot((1-alpha)*merged['smooth_conditional_sem_m3'][:][indices],
+                   alpha*lp.std(0,ddof=1)/np.sqrt(len(lp)))
+    group['range_km'] = np.r_[r[:20],x]
+    group['ne_m3'] = np.r_[merged['ne_m3'][:20],ne]
+    group['conditional_sem_m3'] = np.r_[merged['smooth_conditional_sem_m3'][:20],sem]
+    group['uncoded_weight'] = np.r_[np.zeros(20),alpha]
+    group.attrs['topside_half_width_km'] = 60.
+    group.attrs['topside_sigma_km'] = 40.
+    group['uncoded_native_m3'] = proxy.mean(0)
+    group['uncoded_native_range_km'] = ranges
+    diff = proxy[:,(ranges>1260)&(ranges<1285)].mean(1)-proxy[:,(ranges>1210)&(ranges<1235)].mean(1)
+    group['upper_contrast_per_pulse_m3'] = diff
+
+
 def run(source, output, ambiguity="tables/examples/arecibo_ambiguity.h5"):
     with h5py.File(source) as h:
         ranges = h['range_km'][:]
@@ -273,6 +304,7 @@ def run(source, output, ambiguity="tables/examples/arecibo_ambiguity.h5"):
             out[name + '/range_km'] = x
             out[name + '/ne_proxy_m3'] = estimate * scale
             out[name + '/pulse_sem_m3'] = sigma * abs(scale)
+        combine(out, ranges, long)
 
 
 if __name__ == '__main__':
