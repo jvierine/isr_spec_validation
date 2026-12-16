@@ -163,6 +163,24 @@ def run(measurements, long, profile, ambiguity, output):
             for key,strength in [('baseline',0.),('weak',1.),('stronger',2.)]:
                 fit,params,model,background=solve(sol.x,True,strength=strength) if strength else (sol,p,pred,bg)
                 group=out.create_group(key)
+                # Propagate only ACF noise through the penalized solution.
+                # Projected backgrounds drop out of J. Keep the same effective
+                # long-pulse sample size as the fit and hold active bounds fixed.
+                free=fit.active_mask==0
+                J=fit.jac[:,free]
+                influence=np.linalg.pinv(J)[:,:data.size]
+                root=np.linalg.qr(influence.T,mode="r").T
+                def physical(x):
+                    den,ti,ratio,speed,proton,helium=profiles(x)
+                    return np.stack([den*1e11,ti,ti*ratio,speed,proton,helium])
+                grad=np.stack([(physical(fit.x+d)-physical(fit.x-d))/2e-5
+                               for d in 1e-5*np.eye(len(fit.x))[free]],axis=-1)
+                se=np.linalg.norm(grad@root,axis=-1)
+                assert np.isfinite(se).all()
+                errors=group.create_group('se')
+                errors.attrs['method']='Linearized ACF sampling SE, 36/66 effective long-pulse weight, fixed active bounds, calibration and priors'
+                for name,val in zip(['ne_m3','ti_k','te_k','vi_m_s','h_fraction','he_fraction'],se):
+                    errors[name]=val
                 ne,t,q,v,h,he=params
                 for name,val in zip(['ne_m3','ti_k','te_k','vi_m_s','h_fraction','he_fraction'],[ne*1e11,t,t*q,v,h,he]):
                     group[name]=val
