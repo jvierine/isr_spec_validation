@@ -326,5 +326,38 @@ fn main() -> Result<()> {
         fig.panels.push(panel);
     }
     fig.save("figures/arecibo_merged.png")?;
+    let mut zoom = Figure::new(IntendedUse::ArticleWide);
+    zoom.height_mm = 85.;
+    let mut panel = Panel::new(
+        Rect::new(19., 16., 149., 53.),
+        Axes::new([7., 103.], [-1., 1.9], "Lag (µs)", "Real ACF at 240 km"),
+    );
+    let mut key = Legend::new(vec![
+        LegendEntry::line("Measured ± SE", "#245774"),
+        LegendEntry::line("Range–lag model", "#ad5122"),
+    ]);
+    key.columns = 2;
+    key.position = LegendPosition::AboveCenter;
+    panel.legend = Some(key);
+    for (j, t) in lag.iter().take(19).enumerate() {
+        let v = data[gate * 2 * n + j] / norm;
+        let e = cov[(gate * 2 * n + j) * 2 * n + j].sqrt() / norm;
+        panel.push(Layer::Line(Line::new(
+            vec![[*t, v - e], [*t, v + e]],
+            "#89adbf",
+        )));
+    }
+    for (a, color) in [(&data, "#245774"), (&model, "#ad5122")] {
+        panel.push(Layer::Line(Line::new(
+            lag.iter()
+                .take(19)
+                .enumerate()
+                .map(|(i, t)| [*t, a[gate * 2 * n + i] / norm])
+                .collect(),
+            color,
+        )));
+    }
+    zoom.panels.push(panel);
+    zoom.save("figures/arecibo_short.png")?;
     Ok(())
 }

@@ -3,25 +3,48 @@ import sys
 
 import h5py
 import numpy as np
-from scipy import constants as c, optimize
+from scipy import constants as c, optimize, sparse
 from scipy.ndimage import gaussian_filter1d, median_filter
 from scipy.special import expit
 
 from calculate import spectrum
 
 
+def range_operator(path, r, lag):
+    with h5py.File(path) as h:
+        d = h['range_offset_km'][:]
+        a = h['response'][:]
+        np.testing.assert_array_equal(h['lag_us'][2:],lag)
+    # Project scatterer delays onto the two surrounding profile nodes.
+    step = r[1]-r[0]
+    u = d / step
+    kernel = a[2:] / a[0,abs(d)<.61].real.sum()
+    rows, cols, weights = [], [], []
+    n = len(lag)
+    for k in range(-22,23):
+        value = kernel @ np.maximum(1-abs(u-k),0)
+        i = np.arange(max(0,-k),min(len(r),len(r)-k))
+        idx = (i[:,None]*n+np.arange(n)).ravel()
+        rows.append(idx)
+        cols.append(idx+k*n)
+        weights.append(np.tile(value,len(i)))
+    return sparse.csr_matrix((np.concatenate(weights),(np.concatenate(rows),np.concatenate(cols))),
+                             shape=(n*len(r),n*len(r)))
+
+
 def fit(r, lag, data, whitening, kernel, pairs=None):
     # Each knot controls both adjacent intervals. Density varies on finer scales.
-    grids = [np.r_[r[:65:2], r[69:-1:5], r[-1]], *[np.linspace(r[0], r[-1], 13)] * 3]
+    grids = [np.r_[r[:65:2], r[69:-1:5], r[-1]], *[np.linspace(r[0], r[-1], 19)] * 3]
     bases = [np.stack([np.interp(r, grid, row) for row in np.eye(len(grid))], 1)
              for grid in grids]
     offsets = np.cumsum([0] + list(map(len, grids)))
     # Match the finite aperture and the number of pairs in each lag average.
     fine = np.arange(-40000, 40001, 250.)
-    j = lag // 5
-    response = np.fft.ifft(kernel)[j] / kernel.mean() * 88 / (88 - j)
-    transform = np.exp(2j * np.pi * fine[:, None] * lag * 1e-6) * response * (250 / 200000)
-    design = np.hstack((transform.real, transform.imag))
+    design = np.exp(2j*np.pi*fine[:,None]*lag*1e-6)*(250/200000)
+
+    def mix(z):
+        result = (kernel @ z.reshape(len(r)*len(lag),-1)).reshape(z.shape)
+        return np.concatenate([result.real,result.imag],axis=1)
 
     def whiten(delta):
         return np.einsum('rij,rj->ri', whitening, delta)
@@ -57,7 +80,7 @@ def fit(r, lag, data, whitening, kernel, pairs=None):
         return ((plasma + thermal) / (2*np.pi*pf)**2 - 1) / .03
 
     def residual(x):
-        return np.r_[whiten(model(profiles(x)) - data).ravel(), penalty @ x, constraints(x)]
+        return np.r_[whiten(mix(model(profiles(x))) - data).ravel(), penalty @ x, constraints(x)]
 
     def jacobian(x):
         pred = model(profiles(x))
@@ -65,14 +88,15 @@ def fit(r, lag, data, whitening, kernel, pairs=None):
         for i, basis in enumerate(bases):
             perturbed = x.copy()
             perturbed[offsets[i]:offsets[i+1]] += 1e-5
-            grad = whiten(model(profiles(perturbed)) - pred) / 1e-5
-            blocks.append((grad[:, :, None] * basis[:, None, :]).reshape(data.size, -1))
+            grad = (model(profiles(perturbed)) - pred) / 1e-5
+            blocks.append(grad[:, :, None] * basis[:, None, :])
         extra = []
         if pairs is not None:
             base = constraints(x)
             extra.append(np.stack([(constraints(x + dx) - base) / 1e-5
                                    for dx in np.eye(len(x)) * 1e-5], axis=1))
-        return np.vstack([np.hstack(blocks), penalty, *extra])
+        derivatives = whitening @ mix(np.concatenate(blocks,axis=2))
+        return np.vstack([derivatives.reshape(data.size,-1), penalty, *extra])
 
     def expand(values):
         return np.repeat(values, list(map(len, grids)))
@@ -83,7 +107,7 @@ def fit(r, lag, data, whitening, kernel, pairs=None):
     if not result.success:
         raise RuntimeError(result.message)
     params = profiles(result.x)
-    return params, model(params)
+    return params, mix(model(params))
 
 
 def plasma_pairs(h):
@@ -145,12 +169,12 @@ def merge(out, samples, direct):
         group[name+'_conditional_sem_m3'] = values.std(0,ddof=1)/np.sqrt(len(values))
 
 
-def run(source, output):
+def run(source, output, ambiguity="tables/examples/arecibo_ambiguity.h5"):
     with h5py.File(source) as h:
         ranges = h['range_km'][:]
-        r = ranges[ranges < 480]
+        r = ranges[ranges < 666]
         lag = h["lag_us"][1:]  # Exclude anomalous adjacent-block correlation at 5 us.
-        kernel = h['response_power'][:]
+        kernel = range_operator(ambiguity, r, lag)
         direct = h["direct_60us"][:].astype(float)
         samples = h["acf_per_pulse"][:, :, 1:]
         pairs = np.concatenate((samples.real, samples.imag), axis=2).astype(float)
@@ -196,11 +220,16 @@ def run(source, output):
     factors = np.interp(pr, r, ne) / anchors
     print('plasma anchors', np.c_[pr, pf/1e6, anchors/1e11, factors])
     print('gain', gain, 'counts', counts)
+    # Higher gates provide a buffer for the retrieved topside.
+    keep = r < 480
+    r, ne, te, ti, velocity, raw, model, cov, samples, direct, gain_only = (
+        r[keep], ne[keep], te[keep], ti[keep], velocity[keep], raw[keep], model[keep],
+        cov[keep], samples[:,keep], direct[:,keep], gain_only[keep])
     with h5py.File(output, 'x') as out:
         out.attrs['doi'] = '10.5281/zenodo.16780141'
         out.attrs["range"] = "Slant range in km from transmit delay"
         out.attrs["power"] = "Receiver counts squared, plasma axis 0 uncoded then coded"
-        out.attrs["response"] = "Relative power, delay averaged over +/-0.60 km"
+        out.attrs["response"] = "Full range-lag kernel, +/-66 km. Legacy response_power is diagnostic only."
         out.attrs["velocity"] = "Positive at positive complex FFT offset, no pointing correction"
         out['uncoded_coded_counts'] = counts
         out['fit/range_km'] = r
@@ -210,7 +239,7 @@ def run(source, output):
         out['fit/velocity_positive_frequency_m_s'] = velocity
         out["fit/lag_us"] = lag
         with h5py.File(source) as src:
-            out["excluded/acf_5us"] = src["acf_per_pulse"][:, :, 0].mean(0)
+            out["excluded/acf_5us"] = src["acf_per_pulse"][:, :len(r), 0].mean(0)
         out['fit/observed_acf'] = raw
         out['fit/model_acf'] = model * gain
         out['fit/covariance_mean'] = cov

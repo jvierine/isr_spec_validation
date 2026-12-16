@@ -56,7 +56,7 @@ def measurements(directory, limit):
         # Coherent 5 us subintegrations retain the phase of the decoded voltage.
         v = (windows * tx).reshape(len(R), -1, 125).sum(axis=2) / np.sqrt(125.)
         if coded:
-            a = v[R < 480]
+            a = v[R < 666]
             products.append(np.stack([(a[:, j:] * a[:, :-j].conj()).mean(1)
                                       for j in range(1, 88)], axis=1))
             ion += abs(fft.fftshift(fft.fft(v, 256, axis=1), axes=1))**2 / v.shape[1]
@@ -74,7 +74,7 @@ def measurements(directory, limit):
             near = (prefix[:,12:-1] - prefix[:,1:-12]
                     + prefix[:,11:-2] - prefix[:,2:-11])
             far = (a[:,13:] * a[:,:-13].conj()).real
-            cleaned = 12 * (product[R < 480] - diagonal[R < 480]) - near - far
+            cleaned = 12 * (product[R < 666] - diagonal[R < 666]) - near - far
             direct.append(cleaned.mean(1) / 113)
         hybrid[coded].append((product - diagonal).mean(axis=1))
         if count[coded] % 100 == 0:

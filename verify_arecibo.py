@@ -72,3 +72,12 @@ with h5py.File(sys.argv[1] if len(sys.argv)>1 else 'tables/examples/arecibo.h5')
     np.testing.assert_allclose(merged['ne_native_m3'][:], merged['power'][:] / merged['response_per_density'][:])
     assert np.isfinite(merged['ne_m3'][:]).all()
 print('Merged density and ACF parameter checks passed')
+
+with h5py.File(sys.argv[3] if len(sys.argv)>3 else 'tables/examples/arecibo_ambiguity.h5') as h:
+    d = h['range_offset_km'][:]
+    kernel = h['response'][:]
+    assert kernel.shape == (88,4401) and h.attrs['coded_pulses'] == 1533
+    assert np.all(np.diff(d)>0) and d[2200] == 0
+    assert np.allclose(kernel[:10,2200],1,atol=.01)
+    assert abs(kernel[1].sum()) > 4*abs(kernel[2].sum())
+print('Range–lag response checks passed')
