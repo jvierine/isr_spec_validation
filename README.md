@@ -43,6 +43,8 @@ It prints **PASS** or **FAIL** and the maximum difference divided by the larger 
 
 Using R, MATLAB, Julia or another language? Run your calculator there and replace the same function with code that reads your output spectrum from HDF5. The helper includes an example. The supplied grid is `frequency_hz` in [the reference file](tables/expanded/f_region_440.2MHz.h5). For more cases, see the [ion-line](COMPARISON_RESULTS.md) and [extended](EXTENDED_RESULTS.md) parameters and data.
 
-## Data and methods
+## Results and methods
+
+[Agreement and pairwise matrices](AGREEMENT.md) · [Performance benchmarks](BENCHMARKS.md)
 
 [Reference spectra (HDF5)](tables/expanded/) · [Reproduce the comparisons and benchmarks](NEW_CODES.md) · [Methods](METHODS.md)
