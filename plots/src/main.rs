@@ -60,7 +60,7 @@ fn main() -> Result<()> {
             if let LegendSymbol::Line{dash:d,..}=&mut key.symbol {*d=dash;}
             entries.push(key);
         }
-        let mut legend=Legend::new(entries);legend.columns=3;legend.position=LegendPosition::AboveCenter;
+        let columns=entries.len().min(3);let mut legend=Legend::new(entries);legend.columns=columns;legend.position=LegendPosition::AboveCenter;
         top.legend=Some(legend);
         fig.panels.push(top);fig.panels.push(bottom);
         fig.save(out.join(format!("{name}.png")))?;
